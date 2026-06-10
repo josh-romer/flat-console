@@ -301,6 +301,10 @@ fn draw_item_preview(
         f.buffer_mut(),
     );
 
+    let body_inner = body_area.inner(Margin::new(1, 0));
+    let width = body_inner.width.max(1) as usize;
+    let height = body_inner.height as usize;
+
     let (bid, ask) = app.store.orders.best(name);
     let mut lines: Vec<Line> = Vec::new();
     lines.push(Line::from(Span::styled(
@@ -344,48 +348,158 @@ fn draw_item_preview(
         ),
         Span::styled(ask_txt, Style::new().fg(theme::TEXT)),
     ]));
-    lines.push(Line::default());
 
-    let mut badges: Vec<Span> = Vec::new();
-    if let Some(recipes) = app.store.crafted_by.get(name) {
-        if let Some(&ri) = recipes.first() {
-            let recipe = &app.store.recipes[ri];
-            badges.push(Span::styled(
-                format!(
-                    "{} {} lv {}  ",
-                    theme::skill_icon(icons, recipe.skill),
-                    recipe.skill.label(),
-                    recipe.level
-                ),
-                Style::new().fg(theme::INFO),
-            ));
+    // Estimate the rows used so far (only the flavor text wraps).
+    let estimate =
+        |lines: &[Line]| -> usize { lines.iter().map(|l| l.width().max(1).div_ceil(width)).sum() };
+    // Reserve two rows for the trailing "Enter to open detail" hint.
+    let mut remaining = height.saturating_sub(estimate(&lines)).saturating_sub(2);
+
+    let header = |text: String| Line::from(Span::styled(text, Style::new().fg(theme::TEXT).bold()));
+    let muted_row = |text: String| Line::from(Span::styled(truncate(&text, width), theme::muted()));
+
+    // Optional sections, most market-relevant first, while space remains.
+    if remaining >= 3 {
+        if let Some(orders) = app.store.orders.by_item.get(name) {
+            if orders.buys.len() > 1 || orders.sells.len() > 1 {
+                let levels = |list: &[crate::models::Order]| -> String {
+                    list.iter()
+                        .take(3)
+                        .map(|o| format!("{} ×{}", theme::fmt_coins(o.item_price), o.available))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                };
+                lines.push(Line::default());
+                lines.push(header("Order book".into()));
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{} ", icons.buy), Style::new().fg(theme::BUY)),
+                    Span::styled(
+                        truncate(&levels(&orders.buys), width - 2),
+                        Style::new().fg(theme::TEXT),
+                    ),
+                ]));
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{} ", icons.sell), Style::new().fg(theme::SELL)),
+                    Span::styled(
+                        truncate(&levels(&orders.sells), width - 2),
+                        Style::new().fg(theme::TEXT),
+                    ),
+                ]));
+                remaining = remaining.saturating_sub(4);
+            }
         }
     }
-    if let Some(drops) = app.store.dropped_by.get(name) {
-        badges.push(Span::styled(
-            format!("{} {} sources  ", icons.drop, drops.len()),
-            Style::new().fg(theme::MAGIC),
-        ));
+
+    if remaining >= 3 {
+        if let Some(recipe_idxs) = app.store.crafted_by.get(name) {
+            if let Some(&ri) = recipe_idxs.first() {
+                let recipe = &app.store.recipes[ri];
+                lines.push(Line::default());
+                lines.push(header(format!(
+                    "{} Recipe — {} lv {}{}",
+                    theme::skill_icon(icons, recipe.skill),
+                    recipe.skill.label(),
+                    recipe.level,
+                    if recipe.amount > 1 {
+                        format!(" (makes {})", recipe.amount)
+                    } else {
+                        String::new()
+                    },
+                )));
+                remaining = remaining.saturating_sub(2);
+                for mat in recipe.materials.iter().take(remaining) {
+                    lines.push(muted_row(format!(
+                        "  {}× {}",
+                        mat.amount,
+                        pretty_name(&mat.item)
+                    )));
+                }
+                remaining = remaining.saturating_sub(recipe.materials.len().min(remaining));
+            }
+        }
     }
-    if app.store.used_in.contains_key(name) {
-        badges.push(Span::styled(
-            format!("{} material", icons.craftable),
-            Style::new().fg(theme::WARN),
-        ));
+
+    if remaining >= 3 {
+        if let Some(recipe_idxs) = app.store.used_in.get(name) {
+            lines.push(Line::default());
+            lines.push(header(format!(
+                "{} Used in ({})",
+                icons.crafting,
+                recipe_idxs.len()
+            )));
+            remaining = remaining.saturating_sub(2);
+            let shown = recipe_idxs.len().min(remaining.saturating_sub(1).max(1));
+            for &ri in recipe_idxs.iter().take(shown) {
+                let recipe = &app.store.recipes[ri];
+                lines.push(muted_row(format!(
+                    "  {} · {} lv {}",
+                    pretty_name(&recipe.item),
+                    recipe.skill.label(),
+                    recipe.level
+                )));
+            }
+            if recipe_idxs.len() > shown {
+                lines.push(muted_row(format!("  … {} more", recipe_idxs.len() - shown)));
+                remaining = remaining.saturating_sub(1);
+            }
+            remaining = remaining.saturating_sub(shown);
+        }
     }
-    if !badges.is_empty() {
-        lines.push(Line::from(badges));
+
+    if remaining >= 3 {
+        if let Some(drops) = app.store.dropped_by.get(name) {
+            lines.push(Line::default());
+            lines.push(header(format!(
+                "{} Dropped by ({})",
+                icons.drop,
+                drops.len()
+            )));
+            remaining = remaining.saturating_sub(2);
+            let shown = drops.len().min(remaining.saturating_sub(1).max(1));
+            for &(mi, di) in drops.iter().take(shown) {
+                let monster = &app.store.monsters[mi];
+                let drop = &monster.drops[di];
+                lines.push(muted_row(format!(
+                    "  {}  {}",
+                    pretty_name(&monster.name),
+                    drop.rate_label()
+                )));
+            }
+            if drops.len() > shown {
+                lines.push(muted_row(format!("  … {} more", drops.len() - shown)));
+                remaining = remaining.saturating_sub(1);
+            }
+            remaining = remaining.saturating_sub(shown);
+        }
     }
+
+    // Trades only when the history is already cached (no extra fetches).
+    if remaining >= 3 {
+        if let Some(entry) = app.store.histories.get(name) {
+            let trades = crate::market::trades_from_history(&entry.rows);
+            if !trades.is_empty() {
+                lines.push(Line::default());
+                lines.push(header("⇆ Recent trades".into()));
+                remaining = remaining.saturating_sub(2);
+                for trade in trades.iter().take(remaining) {
+                    let age = crate::market::age_label(trade.at.with_timezone(&chrono::Local));
+                    lines.push(Line::from(vec![
+                        Span::styled(format!("  {age:>4} ago  "), theme::muted()),
+                        Span::styled(theme::fmt_coins(trade.price), Style::new().fg(theme::GOLD)),
+                        Span::styled(format!(" ×{}", trade.qty), theme::muted()),
+                    ]));
+                }
+            }
+        }
+    }
+
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         "Enter to open detail",
         theme::muted(),
     )));
 
-    f.render_widget(
-        Paragraph::new(lines).wrap(Wrap { trim: true }),
-        body_area.inner(Margin::new(1, 0)),
-    );
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), body_inner);
 }
 
 fn draw_monster_preview(
@@ -442,10 +556,17 @@ fn draw_monster_preview(
     ]));
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
-        "Drops",
+        format!("Drops ({})", monster.drops.len()),
         Style::new().fg(theme::TEXT).bold(),
     )));
-    for drop in monster.drops.iter().take(6) {
+    // Fill whatever space the pane has, reserving rows for the "… more"
+    // line and the trailing hint.
+    let body_inner = body_area.inner(Margin::new(1, 0));
+    let budget = (body_inner.height as usize)
+        .saturating_sub(lines.len() + 3)
+        .max(3);
+    let shown = monster.drops.len().min(budget);
+    for drop in monster.drops.iter().take(shown) {
         let unique = if drop.unique {
             format!(" {}", icons.unique)
         } else {
@@ -466,9 +587,9 @@ fn draw_monster_preview(
             ),
         ]));
     }
-    if monster.drops.len() > 6 {
+    if monster.drops.len() > shown {
         lines.push(Line::from(Span::styled(
-            format!("  … {} more", monster.drops.len() - 6),
+            format!("  … {} more", monster.drops.len() - shown),
             theme::muted(),
         )));
     }
@@ -478,10 +599,7 @@ fn draw_monster_preview(
         theme::muted(),
     )));
 
-    f.render_widget(
-        Paragraph::new(lines).wrap(Wrap { trim: true }),
-        body_area.inner(Margin::new(1, 0)),
-    );
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), body_inner);
 }
 
 pub fn truncate(s: &str, max: usize) -> String {
