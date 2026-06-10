@@ -196,10 +196,12 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
             match view {
                 View::Items => {
                     let item = &app.store.items[idx];
-                    // Live bid only — what the item sells for right now.
-                    // No vendor-price fallback: a blank cell means no buyer.
+                    // Live prices only (no vendor fallback): the best bid
+                    // when one exists, otherwise the best ask — matching
+                    // the ▲/▼ marker. Blank means no orders at all.
                     let (bid, ask) = app.store.orders.best(&item.name);
                     let price_txt = bid
+                        .or(ask)
                         .map(|o| theme::fmt_coins(o.item_price))
                         .unwrap_or_default();
                     let market = if bid.is_some() {
