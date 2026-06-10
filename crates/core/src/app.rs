@@ -433,6 +433,8 @@ impl App {
             self.pages.pop();
         } else if let Some(browser) = self.current_browser_mut() {
             browser.filter = None;
+            // Clearing the filter can land the cursor on a different entry.
+            self.after_selection_change();
         } else if self.view == View::Market {
             self.dashboard.feed_sel = None;
         }
@@ -442,6 +444,9 @@ impl App {
         self.view = view;
         self.pages.clear();
         self.overlay = Overlay::None;
+        // The newly visible browser already has a selection; make sure its
+        // sprite gets fetched.
+        self.after_selection_change();
     }
 
     fn on_whichkey_key(&mut self, key: Key, reqs: &mut Vec<FetchRequest>) {
@@ -1249,6 +1254,10 @@ impl App {
                 if self.store.statics_ready() {
                     self.search = Some(SearchIndex::build(&self.store));
                 }
+                // The freshly loaded list gives the browser its first real
+                // selection; prefetch that sprite (nothing else does on
+                // initial load).
+                self.after_selection_change();
             }
             FetchResult::OrderBook(result) => {
                 self.loading
@@ -1440,6 +1449,15 @@ mod tests {
             second.is_empty(),
             "same fetches must not be re-issued while in flight: {second:?}"
         );
+    }
+
+    #[test]
+    fn initial_load_prefetches_selected_sprite() {
+        let app = app_with_items();
+        match &app.pending_prefetch {
+            Some((_, ImageKey::Item(name))) => assert_eq!(name, "bones", "first sorted item"),
+            other => panic!("static load must queue a sprite prefetch, got {other:?}"),
+        }
     }
 
     #[test]
