@@ -1,0 +1,17 @@
+[package]
+name = "flat-console"
+version = "0.1.0"
+edition = "2021"
+description = "A Rust TUI built with ratatui"
+
+[dependencies]
+ratatui = "0.29"
+crossterm = "0.28"
+color-eyre = "0.6"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+strip = true
