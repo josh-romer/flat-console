@@ -181,12 +181,59 @@ pub struct FilterState {
     pub editing: bool,
 }
 
+/// Narrow the items list to entries with live market activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MarketFilter {
+    #[default]
+    Off,
+    Bid,
+    Ask,
+    Either,
+}
+
+impl MarketFilter {
+    pub fn next(self) -> MarketFilter {
+        match self {
+            MarketFilter::Off => MarketFilter::Bid,
+            MarketFilter::Bid => MarketFilter::Ask,
+            MarketFilter::Ask => MarketFilter::Either,
+            MarketFilter::Either => MarketFilter::Off,
+        }
+    }
+
+    /// Title-bar label; `None` when inactive.
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            MarketFilter::Off => None,
+            MarketFilter::Bid => Some("has bid"),
+            MarketFilter::Ask => Some("has ask"),
+            MarketFilter::Either => Some("has orders"),
+        }
+    }
+
+    fn admits(self, orders: &crate::store::OrderState, name: &str) -> bool {
+        if self == MarketFilter::Off {
+            return true;
+        }
+        let Some(item_orders) = orders.by_item.get(name) else {
+            return false;
+        };
+        match self {
+            MarketFilter::Off => true,
+            MarketFilter::Bid => !item_orders.buys.is_empty(),
+            MarketFilter::Ask => !item_orders.sells.is_empty(),
+            MarketFilter::Either => !item_orders.buys.is_empty() || !item_orders.sells.is_empty(),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct BrowserState {
     pub focus: Option<BrowserCol>,
     pub cat: Cursor,
     pub entry: Cursor,
     pub filter: Option<FilterState>,
+    pub market_filter: MarketFilter,
 }
 
 impl BrowserState {
@@ -579,6 +626,13 @@ impl App {
 
     fn on_browser_key(&mut self, key: Key, reqs: &mut Vec<FetchRequest>) -> bool {
         let view = self.view;
+        // `m` cycles the market filter (items only): off → bid → ask → either.
+        if view == View::Items && key == Key::Char('m') {
+            self.items_browser.market_filter = self.items_browser.market_filter.next();
+            self.items_browser.entry = Cursor::default();
+            self.after_selection_change();
+            return true;
+        }
         let entries_len = self.filtered_entries(view).len();
         let half_page = (self.size.1.saturating_sub(6) / 2).max(1) as usize;
         let cats_len = match view {
@@ -906,9 +960,7 @@ impl App {
             .as_ref()
             .map(|f| f.text.to_lowercase())
             .unwrap_or_default();
-        if needle.is_empty() {
-            return members.to_vec();
-        }
+        let market_filter = browser.market_filter;
         members
             .iter()
             .copied()
@@ -918,7 +970,11 @@ impl App {
                     View::Monsters => &self.store.monsters[i].name,
                     View::Market => unreachable!(),
                 };
-                name.replace('_', " ").contains(&needle)
+                if view == View::Items && !market_filter.admits(&self.store.orders, name) {
+                    return false;
+                }
+                needle.is_empty()
+                    || name.replace('_', " ").contains(&needle)
                     || pretty_name(name).to_lowercase().contains(&needle)
             })
             .collect()
@@ -1478,6 +1534,49 @@ mod tests {
         app.update(AppEvent::Key(Key::Char('2')));
         assert!(app.pages.is_empty());
         assert_eq!(app.view, View::Monsters);
+    }
+
+    #[test]
+    fn market_filter_cycles_and_narrows_items() {
+        use crate::models::{Order, OrderBook};
+
+        let mut app = app_with_items(); // bones, iron_bar, iron_sword
+        let book = OrderBook {
+            orders: vec![
+                Order {
+                    item_name: "iron_bar".into(),
+                    item_price: 100,
+                    direction: Direction::Buy,
+                    available: 5,
+                },
+                Order {
+                    item_name: "bones".into(),
+                    item_price: 7,
+                    direction: Direction::Sell,
+                    available: 3,
+                },
+            ],
+        };
+        app.update(AppEvent::Fetch(FetchResult::OrderBook(Ok(
+            Snapshot::fresh(book),
+        ))));
+
+        let names = |app: &App| -> Vec<String> {
+            app.filtered_entries(View::Items)
+                .iter()
+                .map(|&i| app.store.items[i].name.clone())
+                .collect()
+        };
+
+        assert_eq!(names(&app).len(), 3);
+        app.update(AppEvent::Key(Key::Char('m'))); // bid
+        assert_eq!(names(&app), vec!["iron_bar".to_string()]);
+        app.update(AppEvent::Key(Key::Char('m'))); // ask
+        assert_eq!(names(&app), vec!["bones".to_string()]);
+        app.update(AppEvent::Key(Key::Char('m'))); // either
+        assert_eq!(names(&app).len(), 2);
+        app.update(AppEvent::Key(Key::Char('m'))); // off
+        assert_eq!(names(&app).len(), 3);
     }
 
     #[test]

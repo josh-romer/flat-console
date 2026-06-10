@@ -125,7 +125,10 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
                 .get(app.items_browser.cat.sel)
                 .map(|c| c.label)
                 .unwrap_or("Items");
-            format!(" {cat} ({}) ", entries.len())
+            match app.items_browser.market_filter.label() {
+                Some(label) => format!(" {cat} ({}) · {label} ", entries.len()),
+                None => format!(" {cat} ({}) ", entries.len()),
+            }
         }
         View::Monsters => {
             let tier = app

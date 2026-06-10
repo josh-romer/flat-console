@@ -72,6 +72,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             ("g g / G", "jump to top / bottom"),
             ("ctrl-d / ctrl-u", "half page down / up"),
             ("/", "filter the focused list"),
+            ("m", "items: cycle market filter (bid / ask / either)"),
         ],
     },
     HelpSection {
