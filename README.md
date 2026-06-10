@@ -22,7 +22,7 @@ Try it straight from GitHub — no clone, no Rust toolchain, just nix with
 flakes enabled:
 
 ```sh
-nix run github:josh-romer/flat-console
+nix run git+https://codeberg.org/joshu/flat-console
 ```
 
 From a checkout, everything is driven through the flake:
