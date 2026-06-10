@@ -193,27 +193,21 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
             match view {
                 View::Items => {
                     let item = &app.store.items[idx];
+                    // Live bid only — what the item sells for right now.
+                    // No vendor-price fallback: a blank cell means no buyer.
                     let (bid, ask) = app.store.orders.best(&item.name);
-                    let price = ask.map(|o| o.item_price).unwrap_or(item.price);
-                    let price_txt = theme::fmt_coins(price);
-                    let market = if bid.is_some() || ask.is_some() {
-                        Span::styled(
-                            if ask.is_some() {
-                                app.icons.sell
-                            } else {
-                                app.icons.buy
-                            },
-                            Style::new().fg(if ask.is_some() {
-                                theme::SELL
-                            } else {
-                                theme::BUY
-                            }),
-                        )
+                    let price_txt = bid
+                        .map(|o| theme::fmt_coins(o.item_price))
+                        .unwrap_or_default();
+                    let market = if bid.is_some() {
+                        Span::styled(app.icons.buy, Style::new().fg(theme::BUY))
+                    } else if ask.is_some() {
+                        Span::styled(app.icons.sell, Style::new().fg(theme::SELL))
                     } else {
                         Span::styled(" ", theme::muted())
                     };
                     let name = pretty_name(&item.name);
-                    let name_width = width.saturating_sub(price_txt.len() + 6);
+                    let name_width = width.saturating_sub(price_txt.len().max(7) + 6);
                     let name_style = if item.tradable {
                         base
                     } else {
