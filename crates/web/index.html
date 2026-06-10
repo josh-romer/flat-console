@@ -45,11 +45,21 @@
       }
       /* Ratzilla renders each terminal row as a <pre>; the browser default
          margin would insert a gap after every line and push the grid past
-         the bottom of the viewport. */
+         the bottom of the viewport.
+
+         The fixed line-height is load-bearing: ratzilla sizes the ratatui
+         buffer from a hardcoded 10×20px cell estimate (10×19 on mobile),
+         but populates the DOM grid from the *measured* cell. If the real
+         cell is taller/wider than the estimate the buffer outgrows the DOM
+         grid and drawing panics with an index-out-of-bounds. JetBrains
+         Mono's advance is 0.6em (9.6px ≤ 10px) and the forced 19px line
+         (≤ 19 and 20) keeps the DOM grid at least as large as the buffer
+         on every code path. !important is required to beat the inline
+         `line-height: normal` on ratzilla's measuring probe. */
       pre {
         font-family: "JetBrainsMono NFM", ui-monospace, "Cascadia Mono", monospace;
         font-size: 16px;
-        line-height: normal;
+        line-height: 19px !important;
         margin: 0;
         padding: 0;
       }

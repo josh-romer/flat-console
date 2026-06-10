@@ -58,7 +58,9 @@ The FlatMMO API has no event stream, so the live feed is synthesized by
 diffing order-book snapshots (polled gently, default every 45s, only while
 the Market view is open): new postings, quantity drops at a price level
 (labelled `filled?` — the API has no order IDs, so honesty over precision),
-full closures, and best bid/ask moves. Sparklines track open buy/sell value
+full closures, and best bid/ask moves. The feed is seeded at startup with
+the last 3 days of completed trades for the busiest items in the book, so
+there's history to read immediately. Sparklines track open buy/sell value
 over the session; the gauge shows buy-side pressure; top movers ranks the
 session's biggest best-price changes.
 

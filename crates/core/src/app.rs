@@ -12,8 +12,11 @@ use web_time::Instant;
 
 use crate::event::{AppEvent, FetchRequest, FetchResult, ImageKey, StaticKind};
 use crate::keys::Key;
-use crate::market::{diff_books, update_movers, MarketEvent, Mover, TrendSeries};
-use crate::models::{pretty_name, Direction, OrderBook};
+use crate::market::{
+    diff_books, top_book_items, trades_from_history, update_movers, MarketEvent, MarketEventKind,
+    Mover, TrendSeries,
+};
+use crate::models::{pretty_name, Direction, HistoryRow, OrderBook};
 use crate::search::{HitKind, SearchIndex};
 use crate::store::DataStore;
 use crate::ui::sprite::SpriteCache;
@@ -205,6 +208,11 @@ pub struct DashboardState {
     pub prev_book: Option<OrderBook>,
     /// Number of completed polls this session.
     pub polls: u64,
+    /// Recent-trade seeding (last few days of history for the busiest
+    /// items) has been requested this session.
+    pub history_seeded: bool,
+    /// Items whose history results should be folded into the feed.
+    pub seed_pending: HashSet<String>,
 }
 
 pub const FEED_CAP: usize = 200;
@@ -213,6 +221,10 @@ pub const POLL_MAX_SECS: u64 = 300;
 pub const POLL_DEFAULT_SECS: u64 = 45;
 pub const ORDERS_SOFT_TTL_SECS: u64 = 30;
 pub const PREFETCH_DEBOUNCE_MS: u64 = 250;
+/// The feed is seeded with this many days of trade history…
+pub const SEED_DAYS: i64 = 3;
+/// …for this many of the busiest items in the order book.
+pub const SEED_ITEMS: usize = 8;
 const PAGE_STACK_CAP: usize = 16;
 
 impl Default for DashboardState {
@@ -227,6 +239,8 @@ impl Default for DashboardState {
             movers: HashMap::new(),
             prev_book: None,
             polls: 0,
+            history_seeded: false,
+            seed_pending: HashSet::new(),
         }
     }
 }
@@ -1001,6 +1015,17 @@ impl App {
         reqs: &mut Vec<FetchRequest>,
     ) {
         let (start, end) = range.window(self.today());
+        self.request_history_window(item, start, end, force, reqs);
+    }
+
+    fn request_history_window(
+        &mut self,
+        item: &str,
+        start: NaiveDate,
+        end: NaiveDate,
+        force: bool,
+        reqs: &mut Vec<FetchRequest>,
+    ) {
         let covered = self
             .store
             .histories
@@ -1159,7 +1184,59 @@ impl App {
     // Fetch results
     // ------------------------------------------------------------------
 
-    fn on_fetch(&mut self, result: FetchResult, _reqs: &mut Vec<FetchRequest>) {
+    /// Once per session, after the first order-book snapshot: fetch the last
+    /// few days of trade history for the busiest items so the market feed
+    /// starts with real activity instead of waiting for live diffs. Results
+    /// come through the normal paced/cached pipeline.
+    fn seed_recent_trades(&mut self, book: &OrderBook, reqs: &mut Vec<FetchRequest>) {
+        if self.dashboard.history_seeded {
+            return;
+        }
+        self.dashboard.history_seeded = true;
+        let end = self.today();
+        let start = end - chrono::Duration::days(SEED_DAYS - 1);
+        for item in top_book_items(book, SEED_ITEMS) {
+            self.dashboard.seed_pending.insert(item.clone());
+            // Already-covered windows (disk cache from a recent session is
+            // handled fetcher-side; in-memory by this check) still need
+            // folding into the feed, so consult the store directly.
+            if let Some(entry) = self.store.histories.get(&item) {
+                if entry.covers(start, end) {
+                    let rows = entry.rows.clone();
+                    self.dashboard.seed_pending.remove(&item);
+                    self.fold_trades_into_feed(&rows);
+                    continue;
+                }
+            }
+            self.request_history_window(&item, start, end, false, reqs);
+        }
+    }
+
+    /// Convert history rows into Trade feed events, merge by recency.
+    fn fold_trades_into_feed(&mut self, rows: &[HistoryRow]) {
+        let cutoff = chrono::Local::now() - chrono::Duration::days(SEED_DAYS);
+        for trade in trades_from_history(rows) {
+            let at_clock = trade.at.with_timezone(&chrono::Local);
+            if at_clock < cutoff {
+                continue;
+            }
+            self.dashboard.feed.push_back(MarketEvent {
+                item: trade.item,
+                direction: Direction::Sell,
+                kind: MarketEventKind::Trade {
+                    price: trade.price,
+                    qty: trade.qty,
+                },
+                at_clock,
+            });
+        }
+        let mut sorted: Vec<MarketEvent> = self.dashboard.feed.drain(..).collect();
+        sorted.sort_by_key(|e| std::cmp::Reverse(e.at_clock));
+        sorted.truncate(FEED_CAP);
+        self.dashboard.feed = sorted.into();
+    }
+
+    fn on_fetch(&mut self, result: FetchResult, reqs: &mut Vec<FetchRequest>) {
         self.dirty = true;
         match result {
             FetchResult::Static { kind, result } => {
@@ -1191,6 +1268,7 @@ impl App {
                         update_movers(&mut self.dashboard.movers, &snap.data);
                         self.dashboard.prev_book = Some(snap.data.clone());
                         self.dashboard.polls += 1;
+                        self.seed_recent_trades(&snap.data, reqs);
                         self.store.orders.apply(snap);
                     }
                     Err(err) => {
@@ -1216,16 +1294,27 @@ impl App {
                 );
                 match result {
                     Ok(snap) => {
-                        self.store.histories.insert(
-                            item,
-                            crate::store::HistoryEntry {
-                                start,
-                                end,
-                                rows: snap.data,
-                                freshness: snap.freshness,
-                                fetched_at: Instant::now(),
-                            },
-                        );
+                        if self.dashboard.seed_pending.remove(&item) {
+                            self.fold_trades_into_feed(&snap.data);
+                        }
+                        // Never let a narrow window (e.g. the 3-day feed
+                        // seed) shrink a wider one already fetched for a
+                        // chart.
+                        let wider_exists = self.store.histories.get(&item).is_some_and(|e| {
+                            e.start <= start && e.end >= end && (e.start < start || e.end > end)
+                        });
+                        if !wider_exists {
+                            self.store.histories.insert(
+                                item,
+                                crate::store::HistoryEntry {
+                                    start,
+                                    end,
+                                    rows: snap.data,
+                                    freshness: snap.freshness,
+                                    fetched_at: Instant::now(),
+                                },
+                            );
+                        }
                     }
                     Err(err) => {
                         self.status.last_error = Some(format!("history {item}: {err}"));
@@ -1361,5 +1450,85 @@ mod tests {
         app.update(AppEvent::Key(Key::Char('2')));
         assert!(app.pages.is_empty());
         assert_eq!(app.view, View::Monsters);
+    }
+
+    #[test]
+    fn first_order_book_seeds_trade_history_into_feed() {
+        use crate::models::{HistoryRow, Order, OrderBook};
+
+        let mut app = app_with_items();
+        let book = OrderBook {
+            orders: vec![
+                Order {
+                    item_name: "iron_bar".into(),
+                    item_price: 100,
+                    direction: Direction::Sell,
+                    available: 50,
+                },
+                Order {
+                    item_name: "bones".into(),
+                    item_price: 5,
+                    direction: Direction::Buy,
+                    available: 10,
+                },
+            ],
+        };
+        let reqs = app.update(AppEvent::Fetch(FetchResult::OrderBook(Ok(
+            Snapshot::fresh(book),
+        ))));
+        let history_reqs: Vec<&FetchRequest> = reqs
+            .iter()
+            .filter(|r| matches!(r, FetchRequest::History { .. }))
+            .collect();
+        assert_eq!(
+            history_reqs.len(),
+            2,
+            "both book items get seeded: {reqs:?}"
+        );
+
+        let FetchRequest::History { start, end, .. } = history_reqs[0] else {
+            unreachable!()
+        };
+        let row = HistoryRow {
+            item_name: "iron_bar".into(),
+            item_price: 100,
+            item_amount: 5,
+            item_amount_sold: 5,
+            direction: Direction::Sell,
+            status: "active".into(),
+            completed_on: chrono::Utc::now() - chrono::Duration::hours(2),
+        };
+        app.update(AppEvent::Fetch(FetchResult::History {
+            item: "iron_bar".into(),
+            start: *start,
+            end: *end,
+            result: Ok(Snapshot::fresh(vec![row])),
+        }));
+        assert!(
+            app.dashboard
+                .feed
+                .iter()
+                .any(|e| matches!(e.kind, MarketEventKind::Trade { price: 100, qty: 5 })),
+            "history folds into the feed as a trade"
+        );
+
+        // A later snapshot must not re-trigger seeding.
+        let book2 = OrderBook {
+            orders: vec![Order {
+                item_name: "iron_bar".into(),
+                item_price: 100,
+                direction: Direction::Sell,
+                available: 50,
+            }],
+        };
+        let reqs2 = app.update(AppEvent::Fetch(FetchResult::OrderBook(Ok(
+            Snapshot::fresh(book2),
+        ))));
+        assert!(
+            !reqs2
+                .iter()
+                .any(|r| matches!(r, FetchRequest::History { .. })),
+            "seeding happens once per session: {reqs2:?}"
+        );
     }
 }

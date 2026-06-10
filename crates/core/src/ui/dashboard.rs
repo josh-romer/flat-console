@@ -237,10 +237,17 @@ fn draw_feed(app: &mut App, f: &mut Frame, area: Rect) {
             } else {
                 Style::new().fg(theme::TEXT)
             };
-            let dir_color = theme::direction_color(event.direction);
-            let dir_icon = match event.direction {
-                Direction::Buy => icons.buy,
-                Direction::Sell => icons.sell,
+            // Trades are two-sided; they get a neutral marker instead of a
+            // buy/sell arrow.
+            let (dir_icon, dir_color) = if matches!(event.kind, MarketEventKind::Trade { .. }) {
+                ("⇆", theme::GOLD)
+            } else {
+                let color = theme::direction_color(event.direction);
+                let icon = match event.direction {
+                    Direction::Buy => icons.buy,
+                    Direction::Sell => icons.sell,
+                };
+                (icon, color)
             };
             let (verb, detail) = match &event.kind {
                 MarketEventKind::Posted { price, qty } => (
@@ -263,6 +270,10 @@ fn draw_feed(app: &mut App, f: &mut Frame, area: Rect) {
                         theme::fmt_coins(*to),
                         icons.coin
                     ),
+                ),
+                MarketEventKind::Trade { price, qty } => (
+                    "trade",
+                    format!("{} {} ×{}", theme::fmt_coins(*price), icons.coin, qty),
                 ),
             };
             let name = truncate(&pretty_name(&event.item), width.saturating_sub(32));

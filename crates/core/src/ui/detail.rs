@@ -73,11 +73,64 @@ pub fn draw_item_detail(
         .unwrap_or_default();
     chart::draw_price_chart(f, chart_area.inner(Margin::new(1, 0)), &buckets, loading);
 
-    let [book_area, links_area] =
-        Layout::horizontal([Constraint::Percentage(38), Constraint::Percentage(62)])
-            .areas(lower_area);
+    let [book_area, trades_area, links_area] = Layout::horizontal([
+        Constraint::Percentage(28),
+        Constraint::Percentage(30),
+        Constraint::Percentage(42),
+    ])
+    .areas(lower_area);
     draw_order_book(app, name, f, book_area);
+    draw_trades(app, name, f, trades_area);
     draw_links(app, state, f, links_area);
+}
+
+/// Latest completed trades from the fetched history window.
+fn draw_trades(app: &App, name: &str, f: &mut Frame, area: Rect) {
+    let icons = app.icons;
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(theme::muted())
+        .title(Line::from(" Recent Trades ").style(theme::muted()));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    let trades = app
+        .store
+        .histories
+        .get(name)
+        .map(|entry| crate::market::trades_from_history(&entry.rows))
+        .unwrap_or_default();
+
+    if trades.is_empty() {
+        let message = if app.loading.is_empty() {
+            " no trades in this window"
+        } else {
+            " fetching…"
+        };
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(message, theme::muted()))),
+            inner,
+        );
+        return;
+    }
+
+    let lines: Vec<Line> = trades
+        .iter()
+        .take(inner.height as usize)
+        .map(|trade| {
+            let age = crate::market::age_label(trade.at.with_timezone(&chrono::Local));
+            Line::from(vec![
+                Span::styled(format!(" {age:>4} ago  "), theme::muted()),
+                Span::styled(
+                    format!("{} {}", theme::fmt_coins(trade.price), icons.coin),
+                    Style::new().fg(theme::GOLD),
+                ),
+                Span::styled(format!("  ×{}", trade.qty), Style::new().fg(theme::TEXT)),
+            ])
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 fn draw_header(

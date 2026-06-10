@@ -7,10 +7,9 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use chrono::{DateTime, Local};
-use web_time::Instant;
+use chrono::{DateTime, Local, Utc};
 
-use crate::models::{Direction, OrderBook};
+use crate::models::{Direction, HistoryRow, OrderBook};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum MarketEventKind {
@@ -31,6 +30,12 @@ pub enum MarketEventKind {
         from: i64,
         to: i64,
     },
+    /// A completed trade from the per-item history endpoint (used to seed
+    /// the feed with the last few days of activity).
+    Trade {
+        price: i64,
+        qty: i64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -38,33 +43,82 @@ pub struct MarketEvent {
     pub item: String,
     pub direction: Direction,
     pub kind: MarketEventKind,
-    pub at: Instant,
     pub at_clock: DateTime<Local>,
 }
 
 impl MarketEvent {
     pub fn age_label(&self) -> String {
-        let secs = self.at.elapsed().as_secs();
-        if secs < 60 {
-            format!("{secs}s")
-        } else if secs < 3600 {
-            format!("{}m", secs / 60)
-        } else {
-            format!("{}h", secs / 3600)
-        }
+        age_label(self.at_clock)
     }
+}
+
+/// Compact "how long ago" label: 42s, 7m, 3h, 2d.
+pub fn age_label(at: DateTime<Local>) -> String {
+    let secs = (Local::now() - at).num_seconds().max(0) as u64;
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m", secs / 60)
+    } else if secs < 86_400 {
+        format!("{}h", secs / 3600)
+    } else {
+        format!("{}d", secs / 86_400)
+    }
+}
+
+/// A completed trade reconstructed from history rows. Every fill produces a
+/// buy-side and a sell-side row; only the sell side is kept so each trade
+/// appears once.
+#[derive(Debug, Clone)]
+pub struct Trade {
+    pub item: String,
+    pub price: i64,
+    pub qty: i64,
+    pub at: DateTime<Utc>,
+}
+
+/// Trades in `rows`, newest first.
+pub fn trades_from_history(rows: &[HistoryRow]) -> Vec<Trade> {
+    let mut trades: Vec<Trade> = rows
+        .iter()
+        .filter(|r| r.direction == Direction::Sell && r.item_amount_sold > 0)
+        .map(|r| Trade {
+            item: r.item_name.clone(),
+            price: r.item_price,
+            qty: r.item_amount_sold,
+            at: r.completed_on,
+        })
+        .collect();
+    trades.sort_by_key(|t| std::cmp::Reverse(t.at));
+    trades
+}
+
+/// Item names with the highest open order value (Σ price×available across
+/// both sides), busiest first. Used to pick which items get their recent
+/// trade history fetched for the dashboard feed.
+pub fn top_book_items(book: &OrderBook, limit: usize) -> Vec<String> {
+    let mut value: HashMap<&str, u64> = HashMap::new();
+    for o in &book.orders {
+        *value.entry(o.item_name.as_str()).or_default() +=
+            (o.item_price.max(0) as u64).saturating_mul(o.available.max(0) as u64);
+    }
+    let mut items: Vec<(&str, u64)> = value.into_iter().collect();
+    items.sort_by_key(|&(_, v)| std::cmp::Reverse(v));
+    items.truncate(limit);
+    items
+        .into_iter()
+        .map(|(name, _)| name.to_string())
+        .collect()
 }
 
 /// Diff two snapshots into market events. Order of returned events:
 /// fills first, then posts, then closures, then best-price moves.
 pub fn diff_books(prev: &OrderBook, next: &OrderBook) -> Vec<MarketEvent> {
-    let now = Instant::now();
     let clock = Local::now();
     let stamp = |item: &str, direction: Direction, kind: MarketEventKind| MarketEvent {
         item: item.to_string(),
         direction,
         kind,
-        at: now,
         at_clock: clock,
     };
 
@@ -264,6 +318,43 @@ pub fn top_movers(
 mod tests {
     use super::*;
     use crate::models::Order;
+    use chrono::TimeZone;
+
+    #[test]
+    fn trades_keep_sell_side_only_newest_first() {
+        let at = |h| chrono::Utc.with_ymd_and_hms(2026, 6, 8, h, 0, 0).unwrap();
+        let row = |dir, price, sold, hour| HistoryRow {
+            item_name: "logs".into(),
+            item_price: price,
+            item_amount: sold,
+            item_amount_sold: sold,
+            direction: dir,
+            status: "active".into(),
+            completed_on: at(hour),
+        };
+        let rows = vec![
+            row(Direction::Sell, 10, 5, 1),
+            row(Direction::Buy, 10, 5, 1), // pair of the above: dropped
+            row(Direction::Sell, 12, 3, 9),
+            row(Direction::Sell, 11, 0, 5), // unfilled: dropped
+        ];
+        let trades = trades_from_history(&rows);
+        assert_eq!(trades.len(), 2);
+        assert_eq!(trades[0].price, 12, "newest first");
+        assert_eq!(trades[1].price, 10);
+    }
+
+    #[test]
+    fn top_book_items_ranks_by_open_value() {
+        let book = book(vec![
+            order("logs", 3, Direction::Buy, 100),     // 300
+            order("gold_bar", 80, Direction::Sell, 5), // 400
+            order("logs", 4, Direction::Sell, 10),     // logs total 340
+        ]);
+        let top = top_book_items(&book, 1);
+        assert_eq!(top, vec!["gold_bar".to_string()]);
+        assert_eq!(top_book_items(&book, 5).len(), 2);
+    }
 
     fn order(item: &str, price: i64, dir: Direction, qty: i64) -> Order {
         Order {
