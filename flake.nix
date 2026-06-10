@@ -20,6 +20,7 @@
         # rust-analyzer, clippy and rustfmt all match across the team.
         rustToolchain = pkgs.rust-bin.stable.latest.default.override {
           extensions = [ "rust-src" "rust-analyzer" "clippy" "rustfmt" ];
+          targets = [ "wasm32-unknown-unknown" ];
         };
 
         # Native libraries a typical TUI may link against (clipboard, etc.).
@@ -36,6 +37,8 @@
           version = "0.1.0";
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
+          cargoBuildFlags = [ "-p" "flat-console" ];
+          cargoTestFlags = [ "--workspace" ];
           inherit buildInputs nativeBuildInputs;
         };
       in
@@ -47,7 +50,16 @@
         devShells.default = pkgs.mkShell {
           inherit buildInputs nativeBuildInputs;
 
-          packages = [ rustToolchain ];
+          packages = [
+            rustToolchain
+            # Web (wasm) build pipeline. trunk's auto-downloaded tool binaries
+            # don't run on NixOS, so wasm-bindgen-cli and binaryen come from
+            # nixpkgs and the wasm-bindgen crate is kept on the same version.
+            pkgs.trunk
+            pkgs.wasm-bindgen-cli
+            pkgs.binaryen
+            pkgs.wrangler
+          ];
 
           # Help rust-analyzer find the standard library sources.
           RUST_SRC_PATH = "${rustToolchain}/lib/rustlib/src/rust/library";

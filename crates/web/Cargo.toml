@@ -1,0 +1,22 @@
+# Browser build (Ratzilla). All real dependencies are wasm32-gated so native
+# workspace-wide builds/tests don't compile the web stack.
+[package]
+name = "flat-console-web"
+version.workspace = true
+edition.workspace = true
+description.workspace = true
+
+[[bin]]
+name = "flat-console-web"
+path = "src/main.rs"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+flat-console-core.workspace = true
+ratzilla = "0.3"
+wasm-bindgen-futures = "0.4"
+gloo-timers = "0.3"
+gloo-net = { version = "0.6", default-features = false, features = ["http"] }
+console_error_panic_hook = "0.1"
+web-time.workspace = true
+serde_json.workspace = true
+chrono.workspace = true

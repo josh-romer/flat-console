@@ -1,0 +1,18 @@
+# Platform-agnostic application core shared by the native TUI and the wasm
+# (Ratzilla) build. Must never depend on tokio, crossterm, the filesystem,
+# HTTP clients, or std::time::Instant (use web-time).
+[package]
+name = "flat-console-core"
+version.workspace = true
+edition.workspace = true
+description.workspace = true
+
+[dependencies]
+ratatui = { workspace = true, features = ["std", "all-widgets", "layout-cache", "underline-color"] }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+web-time.workspace = true
+image.workspace = true
+nucleo-matcher.workspace = true
