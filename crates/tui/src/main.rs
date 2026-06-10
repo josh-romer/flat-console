@@ -65,12 +65,8 @@ async fn main() -> Result<()> {
     // Terminal up. ratatui::init installs a restoring panic hook.
     let mut terminal = ratatui::init();
 
-    // Graphics-protocol detection writes a query and reads the reply from
-    // stdin — it must finish before the input event stream takes stdin over.
-    let picker = ratatui_image::picker::Picker::from_query_stdio().ok();
-    let mut images = images::NativeImages::new(picker);
-
-    // Spawn the machinery only after the terminal owns stdin.
+    // Env-based graphics detection: never touches stdin (see images.rs).
+    let mut images = images::NativeImages::new(images::detect_picker());
     tokio::spawn(fetcher::run(
         Arc::clone(&client),
         request_rx,
@@ -103,10 +99,27 @@ async fn run_loop(
     event_rx: &mut mpsc::UnboundedReceiver<AppEvent>,
     request_tx: &mpsc::UnboundedSender<flat_console_core::event::FetchRequest>,
 ) -> Result<()> {
+    let mut trace: Option<std::fs::File> = std::env::var("FC_TRACE").ok().and_then(|p| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .ok()
+    });
     loop {
         let Some(event) = event_rx.recv().await else {
             break;
         };
+        if let Some(t) = trace.as_mut() {
+            use std::io::Write;
+            let tag = match &event {
+                AppEvent::Key(k) => format!("K{k:?} "),
+                AppEvent::Tick => ".".into(),
+                AppEvent::Resize(..) => "R".into(),
+                AppEvent::Fetch(_) => "F".into(),
+            };
+            let _ = t.write_all(tag.as_bytes());
+        }
         for request in app.update(event) {
             let _ = request_tx.send(request);
         }

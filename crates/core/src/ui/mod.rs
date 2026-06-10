@@ -103,16 +103,25 @@ fn draw_tabs(app: &App, f: &mut Frame, area: Rect) {
         spans.push(Span::styled(format!("{icon} {label}"), style));
     }
 
-    // Right side: order book freshness.
+    // Right side: order book freshness. The stale branch shows the real
+    // data age (cache age + time since apply), not just time since apply.
     let right = match (app.store.orders.freshness, app.store.orders.age_secs()) {
         (Some(Freshness::Fresh), Some(age)) => Span::styled(
             format!("orders: {age}s {} ", icons.fresh),
             Style::new().fg(theme::INFO),
         ),
-        (Some(Freshness::Stale), Some(age)) => Span::styled(
-            format!("{} offline · orders {age}s old ", icons.offline),
-            Style::new().fg(theme::WARN),
-        ),
+        (Some(Freshness::Stale), Some(_)) => {
+            let age = app.store.orders.data_age_secs().unwrap_or(0);
+            let age_label = if age >= 120 {
+                format!("{}m", age / 60)
+            } else {
+                format!("{age}s")
+            };
+            Span::styled(
+                format!("{} offline · orders {age_label} old ", icons.offline),
+                Style::new().fg(theme::WARN),
+            )
+        }
         _ => Span::styled("orders: — ", theme::muted()),
     };
 

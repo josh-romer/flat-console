@@ -58,6 +58,8 @@ pub struct OrderState {
     pub by_item: HashMap<String, ItemOrders>,
     pub freshness: Option<Freshness>,
     pub fetched_at: Option<Instant>,
+    /// Age the snapshot already had when it arrived (stale cache data).
+    pub data_age_at_fetch: Option<u64>,
     pub error: Option<String>,
 }
 
@@ -79,6 +81,7 @@ impl OrderState {
         self.book = Some(snap.data);
         self.freshness = Some(snap.freshness);
         self.fetched_at = Some(Instant::now());
+        self.data_age_at_fetch = snap.age_secs;
         self.error = None;
     }
 
@@ -92,6 +95,13 @@ impl OrderState {
 
     pub fn age_secs(&self) -> Option<u64> {
         self.fetched_at.map(|t| t.elapsed().as_secs())
+    }
+
+    /// Real age of the displayed data: time since apply plus whatever age
+    /// the snapshot already carried (relevant for stale-cache fallbacks).
+    pub fn data_age_secs(&self) -> Option<u64> {
+        let since_apply = self.age_secs()?;
+        Some(since_apply + self.data_age_at_fetch.unwrap_or(0))
     }
 }
 
