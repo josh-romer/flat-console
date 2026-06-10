@@ -8,6 +8,7 @@
 use chrono::NaiveDate;
 
 use crate::keys::Key;
+use crate::market::PageTrade;
 use crate::models::{HistoryRow, Item, Monster, OrderBook, Recipe};
 
 #[derive(Debug)]
@@ -60,6 +61,8 @@ pub enum FetchRequest {
         end: NaiveDate,
         force: bool,
     },
+    /// The global "Recent trades" table scraped from the market view page.
+    RecentTrades,
     Image(ImageKey),
 }
 
@@ -75,6 +78,7 @@ impl FetchRequest {
             } => {
                 format!("history:{item}:{start}:{end}")
             }
+            FetchRequest::RecentTrades => "recent-trades".to_string(),
             FetchRequest::Image(key) => format!("image:{}", key.url_path()),
         }
     }
@@ -140,6 +144,7 @@ pub enum FetchResult {
         end: NaiveDate,
         result: Result<Snapshot<Vec<HistoryRow>>, FetchError>,
     },
+    RecentTrades(Result<Snapshot<Vec<PageTrade>>, FetchError>),
     Image {
         key: ImageKey,
         result: Result<Vec<u8>, FetchError>,

@@ -39,6 +39,12 @@ impl Hosts {
         format!("{}/listing/all/", self.market)
     }
 
+    /// HTML page whose server-rendered "Recent trades" table is the only
+    /// global trade feed the game exposes.
+    pub fn market_view_all(&self) -> String {
+        format!("{}/listing/all/view/", self.market)
+    }
+
     pub fn history(&self, item: &str, start: NaiveDate, end: NaiveDate) -> String {
         format!(
             "{}/listing/history/{}/?date_start={}&date_end={}",

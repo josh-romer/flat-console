@@ -119,6 +119,16 @@ mod web {
                     result,
                 }
             }
+            FetchRequest::RecentTrades => {
+                let result = match http_get(&hosts.market_view_all()).await {
+                    Ok(bytes) => {
+                        let html = String::from_utf8_lossy(&bytes);
+                        snap(flat_console_core::market::parse_recent_trades(&html))
+                    }
+                    Err(e) => Err(e),
+                };
+                FetchResult::RecentTrades(result)
+            }
             FetchRequest::Image(key) => {
                 let result = http_get(&hosts.image(&key)).await;
                 FetchResult::Image { key, result }

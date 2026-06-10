@@ -279,7 +279,7 @@ fn draw_feed(app: &mut App, f: &mut Frame, area: Rect) {
             let name = truncate(&pretty_name(&event.item), width.saturating_sub(32));
             Line::from(vec![
                 Span::styled(marker, theme::accent()),
-                Span::styled(format!("{:>4} ", event.age_label()), theme::muted()),
+                Span::styled(format!("{:>5} ", event.age_label()), theme::muted()),
                 Span::styled(format!("{dir_icon} "), Style::new().fg(dir_color)),
                 Span::styled(format!("{verb:<8}"), Style::new().fg(dir_color)),
                 Span::styled(format!("{name:<18}"), row_style),

@@ -30,6 +30,7 @@ const MIN_REQUEST_SPACING: Duration = Duration::from_millis(250);
 const STATIC_TTL: Ttl = Ttl::Secs(24 * 60 * 60);
 const ORDERS_TTL: Ttl = Ttl::Secs(30);
 const HISTORY_TODAY_TTL: Ttl = Ttl::Secs(10 * 60);
+const RECENT_TRADES_TTL: Ttl = Ttl::Secs(10 * 60);
 
 pub struct ApiClient {
     http: reqwest::Client,
@@ -220,6 +221,21 @@ impl ApiClient {
                     end,
                     result,
                 }
+            }
+            FetchRequest::RecentTrades => {
+                let url = self.hosts.market_view_all();
+                let result = self
+                    .get(&url, "orders/all-view.html", RECENT_TRADES_TTL, false)
+                    .await
+                    .map(|fetched| {
+                        let html = String::from_utf8_lossy(&fetched.bytes);
+                        Snapshot {
+                            data: flat_console_core::market::parse_recent_trades(&html),
+                            freshness: fetched.freshness,
+                            age_secs: fetched.age_secs,
+                        }
+                    });
+                FetchResult::RecentTrades(result)
             }
             FetchRequest::Image(key) => {
                 let url = self.hosts.image(&key);

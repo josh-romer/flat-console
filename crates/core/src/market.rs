@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 
 use crate::models::{Direction, HistoryRow, OrderBook};
 
@@ -44,11 +44,23 @@ pub struct MarketEvent {
     pub direction: Direction,
     pub kind: MarketEventKind,
     pub at_clock: DateTime<Local>,
+    /// The source only provided a calendar date (the scraped global trades
+    /// table) — ages render as "today"/"Nd" instead of fake hours.
+    pub date_only: bool,
 }
 
 impl MarketEvent {
     pub fn age_label(&self) -> String {
-        age_label(self.at_clock)
+        if self.date_only {
+            let days = (Local::now().date_naive() - self.at_clock.date_naive()).num_days();
+            if days <= 0 {
+                "today".into()
+            } else {
+                format!("{days}d")
+            }
+        } else {
+            age_label(self.at_clock)
+        }
     }
 }
 
@@ -93,22 +105,64 @@ pub fn trades_from_history(rows: &[HistoryRow]) -> Vec<Trade> {
     trades
 }
 
-/// Item names with the highest open order value (Σ price×available across
-/// both sides), busiest first. Used to pick which items get their recent
-/// trade history fetched for the dashboard feed.
-pub fn top_book_items(book: &OrderBook, limit: usize) -> Vec<String> {
-    let mut value: HashMap<&str, u64> = HashMap::new();
-    for o in &book.orders {
-        *value.entry(o.item_name.as_str()).or_default() +=
-            (o.item_price.max(0) as u64).saturating_mul(o.available.max(0) as u64);
+/// One row of the global "Recent trades" table scraped from
+/// `market/listing/all/view/`. The timestamp is a calendar date only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageTrade {
+    pub item: String,
+    pub qty: i64,
+    pub price: i64,
+    pub date: NaiveDate,
+}
+
+/// Extract the global "Recent trades" table from the market view page.
+/// The API exposes no global trade feed; this server-rendered table is the
+/// only source. Tolerant forward scan — malformed rows are skipped, and an
+/// unrecognizable page yields an empty list rather than an error.
+pub fn parse_recent_trades(html: &str) -> Vec<PageTrade> {
+    fn between<'a>(hay: &'a str, start: &str, end: &str) -> Option<&'a str> {
+        let s = hay.find(start)? + start.len();
+        let e = hay[s..].find(end)? + s;
+        Some(&hay[s..e])
     }
-    let mut items: Vec<(&str, u64)> = value.into_iter().collect();
-    items.sort_by_key(|&(_, v)| std::cmp::Reverse(v));
-    items.truncate(limit);
-    items
-        .into_iter()
-        .map(|(name, _)| name.to_string())
-        .collect()
+    fn number(text: &str) -> Option<i64> {
+        let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
+        digits.parse().ok()
+    }
+
+    let Some(section_start) = html.find("id=\"tab-trades\"") else {
+        return Vec::new();
+    };
+    let mut trades = Vec::new();
+    for row in html[section_start..].split("<tr>").skip(1) {
+        let Some(item) = between(row, "alt=\"", "\"") else {
+            continue;
+        };
+        let Some(date) = between(row, "class=\"ts\">", "<")
+            .and_then(|d| NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok())
+        else {
+            continue;
+        };
+        // Quantity is the first plain <td> after the item cell.
+        let Some(qty) = row
+            .find("</div></td>")
+            .map(|i| &row[i..])
+            .and_then(|rest| between(rest, "<td>", "</td>"))
+            .and_then(number)
+        else {
+            continue;
+        };
+        let Some(price) = between(row, "class=\"price\">", "<").and_then(number) else {
+            continue;
+        };
+        trades.push(PageTrade {
+            item: item.to_string(),
+            qty,
+            price,
+            date,
+        });
+    }
+    trades
 }
 
 /// Diff two snapshots into market events. Order of returned events:
@@ -120,6 +174,7 @@ pub fn diff_books(prev: &OrderBook, next: &OrderBook) -> Vec<MarketEvent> {
         direction,
         kind,
         at_clock: clock,
+        date_only: false,
     };
 
     type Level<'a> = (&'a str, Direction, i64);
@@ -345,15 +400,26 @@ mod tests {
     }
 
     #[test]
-    fn top_book_items_ranks_by_open_value() {
-        let book = book(vec![
-            order("logs", 3, Direction::Buy, 100),     // 300
-            order("gold_bar", 80, Direction::Sell, 5), // 400
-            order("logs", 4, Direction::Sell, 10),     // logs total 340
-        ]);
-        let top = top_book_items(&book, 1);
-        assert_eq!(top, vec!["gold_bar".to_string()]);
-        assert_eq!(top_book_items(&book, 5).len(), 2);
+    fn parses_recent_trades_from_real_markup() {
+        // Captured from market.flatmmo.com/market/listing/all/view/.
+        let html = include_str!("../tests/fixtures/recent-trades-snippet.html");
+        let trades = parse_recent_trades(html);
+        assert!(trades.len() >= 5, "got {} trades", trades.len());
+        let first = &trades[0];
+        assert_eq!(first.item, "noctyrix_gloves");
+        assert_eq!(first.qty, 8);
+        assert_eq!(first.price, 30_000);
+        assert_eq!(first.date, NaiveDate::from_ymd_opt(2026, 6, 10).unwrap());
+        // A bond traded at 5m: commas in both qty and price parse.
+        assert!(trades
+            .iter()
+            .any(|t| t.item == "bond" && t.price == 5_000_000 && t.qty == 1));
+    }
+
+    #[test]
+    fn parser_tolerates_garbage() {
+        assert!(parse_recent_trades("<html>nothing here</html>").is_empty());
+        assert!(parse_recent_trades("id=\"tab-trades\"<tr>broken row").is_empty());
     }
 
     fn order(item: &str, price: i64, dir: Direction, qty: i64) -> Order {
