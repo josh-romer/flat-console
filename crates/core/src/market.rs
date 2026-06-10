@@ -1,0 +1,300 @@
+//! Live-market intelligence derived from successive order-book snapshots.
+//!
+//! The API exposes no order IDs and no event stream, so the feed is
+//! synthesized by diffing snapshots keyed on (item, direction, price).
+//! Quantity drops at a price level are overwhelmingly fills; full
+//! disappearances are ambiguous (filled or cancelled) and labelled "closed".
+
+use std::collections::{HashMap, VecDeque};
+
+use chrono::{DateTime, Local};
+use web_time::Instant;
+
+use crate::models::{Direction, OrderBook};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarketEventKind {
+    Posted { price: i64, qty: i64 },
+    Closed { price: i64, qty: i64 },
+    /// Quantity decreased at the same price level — a (partial) fill.
+    Filled { price: i64, qty: i64 },
+    BestPriceMove { from: i64, to: i64 },
+}
+
+#[derive(Debug, Clone)]
+pub struct MarketEvent {
+    pub item: String,
+    pub direction: Direction,
+    pub kind: MarketEventKind,
+    pub at: Instant,
+    pub at_clock: DateTime<Local>,
+}
+
+impl MarketEvent {
+    pub fn age_label(&self) -> String {
+        let secs = self.at.elapsed().as_secs();
+        if secs < 60 {
+            format!("{secs}s")
+        } else if secs < 3600 {
+            format!("{}m", secs / 60)
+        } else {
+            format!("{}h", secs / 3600)
+        }
+    }
+}
+
+/// Diff two snapshots into market events. Order of returned events:
+/// fills first, then posts, then closures, then best-price moves.
+pub fn diff_books(prev: &OrderBook, next: &OrderBook) -> Vec<MarketEvent> {
+    let now = Instant::now();
+    let clock = Local::now();
+    let stamp = |item: &str, direction: Direction, kind: MarketEventKind| MarketEvent {
+        item: item.to_string(),
+        direction,
+        kind,
+        at: now,
+        at_clock: clock,
+    };
+
+    type Level<'a> = (&'a str, Direction, i64);
+    fn index(book: &OrderBook) -> HashMap<Level<'_>, i64> {
+        let mut map: HashMap<Level<'_>, i64> = HashMap::new();
+        for o in &book.orders {
+            *map.entry((o.item_name.as_str(), o.direction, o.item_price)).or_default() +=
+                o.available;
+        }
+        map
+    }
+    let before = index(prev);
+    let after = index(next);
+
+    let mut fills = Vec::new();
+    let mut posts = Vec::new();
+    let mut closes = Vec::new();
+
+    for (&(item, dir, price), &qty) in &after {
+        match before.get(&(item, dir, price)) {
+            None => posts.push(stamp(item, dir, MarketEventKind::Posted { price, qty })),
+            Some(&old) if qty < old => {
+                fills.push(stamp(item, dir, MarketEventKind::Filled { price, qty: old - qty }))
+            }
+            Some(&old) if qty > old => {
+                // More quantity at an existing level: someone posted on top.
+                posts.push(stamp(item, dir, MarketEventKind::Posted { price, qty: qty - old }))
+            }
+            _ => {}
+        }
+    }
+    for (&(item, dir, price), &qty) in &before {
+        if !after.contains_key(&(item, dir, price)) {
+            closes.push(stamp(item, dir, MarketEventKind::Closed { price, qty }));
+        }
+    }
+
+    let mut moves = Vec::new();
+    let best_of = |book: &OrderBook| -> HashMap<(String, Direction), i64> {
+        let mut best: HashMap<(String, Direction), i64> = HashMap::new();
+        for o in &book.orders {
+            let key = (o.item_name.clone(), o.direction);
+            let entry = best.entry(key).or_insert(o.item_price);
+            match o.direction {
+                Direction::Buy => *entry = (*entry).max(o.item_price),
+                Direction::Sell => *entry = (*entry).min(o.item_price),
+            }
+        }
+        best
+    };
+    let best_before = best_of(prev);
+    let best_after = best_of(next);
+    for ((item, dir), &to) in &best_after {
+        if let Some(&from) = best_before.get(&(item.clone(), *dir)) {
+            if from != to {
+                moves.push(stamp(item, *dir, MarketEventKind::BestPriceMove { from, to }));
+            }
+        }
+    }
+
+    let mut events = fills;
+    events.extend(posts);
+    events.extend(closes);
+    events.extend(moves);
+    events
+}
+
+/// Rolling per-poll aggregates that drive the dashboard sparklines and the
+/// buy/sell pressure gauge.
+#[derive(Debug, Default)]
+pub struct TrendSeries {
+    pub buy_value: VecDeque<u64>,
+    pub sell_value: VecDeque<u64>,
+    pub buy_count: VecDeque<u64>,
+    pub sell_count: VecDeque<u64>,
+}
+
+const TREND_CAP: usize = 240;
+
+impl TrendSeries {
+    pub fn sample(&mut self, book: &OrderBook) {
+        let mut bv = 0u64;
+        let mut sv = 0u64;
+        let mut bc = 0u64;
+        let mut sc = 0u64;
+        for o in &book.orders {
+            let value = (o.item_price.max(0) as u64).saturating_mul(o.available.max(0) as u64);
+            match o.direction {
+                Direction::Buy => {
+                    bv = bv.saturating_add(value);
+                    bc += 1;
+                }
+                Direction::Sell => {
+                    sv = sv.saturating_add(value);
+                    sc += 1;
+                }
+            }
+        }
+        for (series, v) in [
+            (&mut self.buy_value, bv),
+            (&mut self.sell_value, sv),
+            (&mut self.buy_count, bc),
+            (&mut self.sell_count, sc),
+        ] {
+            series.push_back(v);
+            if series.len() > TREND_CAP {
+                series.pop_front();
+            }
+        }
+    }
+
+    /// Share of open order value on the buy side, if any orders exist.
+    pub fn buy_pressure(&self) -> Option<f64> {
+        let b = *self.buy_value.back()? as f64;
+        let s = *self.sell_value.back()? as f64;
+        let total = b + s;
+        if total <= 0.0 {
+            None
+        } else {
+            Some(b / total)
+        }
+    }
+}
+
+/// Best-price movement of one (item, direction) over the session.
+#[derive(Debug, Clone, Copy)]
+pub struct Mover {
+    pub first: i64,
+    pub last: i64,
+}
+
+impl Mover {
+    pub fn pct(&self) -> f64 {
+        if self.first == 0 {
+            0.0
+        } else {
+            (self.last - self.first) as f64 / self.first as f64 * 100.0
+        }
+    }
+}
+
+pub fn update_movers(movers: &mut HashMap<(String, Direction), Mover>, book: &OrderBook) {
+    let mut best: HashMap<(String, Direction), i64> = HashMap::new();
+    for o in &book.orders {
+        let key = (o.item_name.clone(), o.direction);
+        let entry = best.entry(key).or_insert(o.item_price);
+        match o.direction {
+            Direction::Buy => *entry = (*entry).max(o.item_price),
+            Direction::Sell => *entry = (*entry).min(o.item_price),
+        }
+    }
+    for (key, price) in best {
+        movers
+            .entry(key)
+            .and_modify(|m| m.last = price)
+            .or_insert(Mover { first: price, last: price });
+    }
+}
+
+/// Movers sorted by |percent change|, biggest first, zero-change excluded.
+pub fn top_movers(
+    movers: &HashMap<(String, Direction), Mover>,
+    limit: usize,
+) -> Vec<(&(String, Direction), &Mover)> {
+    let mut entries: Vec<_> = movers.iter().filter(|(_, m)| m.first != m.last).collect();
+    entries.sort_by(|a, b| {
+        b.1.pct().abs().partial_cmp(&a.1.pct().abs()).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    entries.truncate(limit);
+    entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::Order;
+
+    fn order(item: &str, price: i64, dir: Direction, qty: i64) -> Order {
+        Order { item_name: item.into(), item_price: price, direction: dir, available: qty }
+    }
+
+    fn book(orders: Vec<Order>) -> OrderBook {
+        OrderBook { orders }
+    }
+
+    #[test]
+    fn diff_detects_posts_fills_closes() {
+        let prev = book(vec![
+            order("logs", 3, Direction::Buy, 100),
+            order("logs", 5, Direction::Sell, 50),
+            order("bones", 7, Direction::Sell, 10),
+        ]);
+        let next = book(vec![
+            order("logs", 3, Direction::Buy, 60),  // partial fill (-40)
+            order("logs", 5, Direction::Sell, 50), // unchanged
+            order("iron_bar", 12, Direction::Sell, 5), // new post
+                                                   // bones gone -> closed
+        ]);
+        let events = diff_books(&prev, &next);
+        assert!(events.iter().any(|e| e.item == "logs"
+            && matches!(e.kind, MarketEventKind::Filled { price: 3, qty: 40 })));
+        assert!(events.iter().any(|e| e.item == "iron_bar"
+            && matches!(e.kind, MarketEventKind::Posted { price: 12, qty: 5 })));
+        assert!(events.iter().any(|e| e.item == "bones"
+            && matches!(e.kind, MarketEventKind::Closed { price: 7, qty: 10 })));
+        // Unchanged level emits nothing.
+        assert_eq!(events.iter().filter(|e| e.item == "logs").count(), 1);
+    }
+
+    #[test]
+    fn diff_detects_best_price_moves() {
+        let prev = book(vec![
+            order("gold_bar", 80, Direction::Sell, 5),
+            order("gold_bar", 90, Direction::Sell, 5),
+        ]);
+        let next = book(vec![order("gold_bar", 90, Direction::Sell, 5)]);
+        let events = diff_books(&prev, &next);
+        assert!(events.iter().any(|e| matches!(
+            e.kind,
+            MarketEventKind::BestPriceMove { from: 80, to: 90 }
+        )));
+    }
+
+    #[test]
+    fn trend_pressure() {
+        let mut trend = TrendSeries::default();
+        trend.sample(&book(vec![
+            order("x", 10, Direction::Buy, 6),  // 60 value
+            order("x", 10, Direction::Sell, 4), // 40 value
+        ]));
+        let p = trend.buy_pressure().unwrap();
+        assert!((p - 0.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn movers_track_session_extremes() {
+        let mut movers = HashMap::new();
+        update_movers(&mut movers, &book(vec![order("x", 100, Direction::Sell, 1)]));
+        update_movers(&mut movers, &book(vec![order("x", 120, Direction::Sell, 1)]));
+        let top = top_movers(&movers, 5);
+        assert_eq!(top.len(), 1);
+        assert!((top[0].1.pct() - 20.0).abs() < 1e-9);
+    }
+}

@@ -1,0 +1,23 @@
+# Web build configuration. Build with `trunk build --release`, develop with
+# `trunk serve` (the proxies below give dev parity with the Cloudflare Pages
+# worker that serves /api/* in production).
+
+[build]
+target = "index.html"
+
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = ["-c", "cp worker/_worker.js $TRUNK_STAGING_DIR/"]
+
+[[proxy]]
+rewrite = "/api/market/"
+backend = "https://market.flatmmo.com/market/"
+
+[[proxy]]
+rewrite = "/api/data/"
+backend = "https://flatmmo.com/data/"
+
+[[proxy]]
+rewrite = "/api/img/"
+backend = "https://flatmmo.com/images/"
