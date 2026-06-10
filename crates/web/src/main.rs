@@ -78,9 +78,8 @@ mod web {
                 let result = match http_get(&url).await {
                     Ok(bytes) => {
                         let payload = match kind {
-                            StaticKind::Items => {
-                                serde_json::from_slice::<Vec<Item>>(&bytes).map(StaticPayload::Items)
-                            }
+                            StaticKind::Items => serde_json::from_slice::<Vec<Item>>(&bytes)
+                                .map(StaticPayload::Items),
                             StaticKind::Recipes => serde_json::from_slice::<Vec<Recipe>>(&bytes)
                                 .map(StaticPayload::Recipes),
                             StaticKind::Monsters => serde_json::from_slice::<Vec<Monster>>(&bytes)
@@ -103,7 +102,9 @@ mod web {
                 };
                 FetchResult::OrderBook(result)
             }
-            FetchRequest::History { item, start, end, .. } => {
+            FetchRequest::History {
+                item, start, end, ..
+            } => {
                 let result = match http_get(&hosts.history(&item, start, end)).await {
                     Ok(bytes) => serde_json::from_slice::<HistoryResponse>(&bytes)
                         .map(|r| r.history)
@@ -111,7 +112,12 @@ mod web {
                         .and_then(snap),
                     Err(e) => Err(e),
                 };
-                FetchResult::History { item, start, end, result }
+                FetchResult::History {
+                    item,
+                    start,
+                    end,
+                    result,
+                }
             }
             FetchRequest::Image(key) => {
                 let result = http_get(&hosts.image(&key)).await;
@@ -146,7 +152,7 @@ mod web {
 
         {
             let queue = Rc::clone(&queue);
-            terminal.on_key_event(move |event| {
+            let _ = terminal.on_key_event(move |event| {
                 if let Some(key) = map_key(&event) {
                     queue.borrow_mut().push_back(AppEvent::Key(key));
                 }

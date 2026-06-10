@@ -227,8 +227,20 @@ mod tests {
 
     #[test]
     fn drop_rate_labels() {
-        let always = Drop { item: "bones".into(), min: 1, max: 1, chance: 0.0, unique: false };
-        let rare = Drop { item: "gem".into(), min: 1, max: 1, chance: 99.0, unique: true };
+        let always = Drop {
+            item: "bones".into(),
+            min: 1,
+            max: 1,
+            chance: 0.0,
+            unique: false,
+        };
+        let rare = Drop {
+            item: "gem".into(),
+            min: 1,
+            max: 1,
+            chance: 99.0,
+            unique: true,
+        };
         assert_eq!(always.rate_label(), "always");
         assert_eq!(rare.rate_label(), "1/100");
     }

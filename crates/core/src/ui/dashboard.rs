@@ -77,8 +77,11 @@ fn draw_pressure(app: &App, f: &mut Frame, area: Rect) {
         }
         None => {
             f.render_widget(
-                Paragraph::new(Line::from(Span::styled("collecting first snapshot…", theme::muted())))
-                    .centered(),
+                Paragraph::new(Line::from(Span::styled(
+                    "collecting first snapshot…",
+                    theme::muted(),
+                )))
+                .centered(),
                 inner,
             );
         }
@@ -117,7 +120,9 @@ fn draw_trend(app: &App, f: &mut Frame, area: Rect) {
             label_area,
         );
         f.render_widget(
-            Sparkline::default().data(data).style(Style::new().fg(color)),
+            Sparkline::default()
+                .data(data)
+                .style(Style::new().fg(color)),
             spark_area,
         );
     };
@@ -164,7 +169,11 @@ fn draw_movers(app: &App, f: &mut Frame, area: Rect) {
                 dir,
                 Span::styled(format!(" {pct:+.0}%  "), Style::new().fg(color)),
                 Span::styled(
-                    format!("{} → {}", theme::fmt_coins(mover.first), theme::fmt_coins(mover.last)),
+                    format!(
+                        "{} → {}",
+                        theme::fmt_coins(mover.first),
+                        theme::fmt_coins(mover.last)
+                    ),
                     theme::muted(),
                 ),
             ])
@@ -187,9 +196,8 @@ fn draw_feed(app: &mut App, f: &mut Frame, area: Rect) {
         };
         format!(" poll {}s · next {}s ", app.dashboard.poll_secs, next)
     };
-    let block = panel(" Feed ".into()).title_bottom(
-        Line::from(Span::styled(status, theme::muted())).right_aligned(),
-    );
+    let block = panel(" Feed ".into())
+        .title_bottom(Line::from(Span::styled(status, theme::muted())).right_aligned());
     let inner = block.inner(area);
     f.render_widget(block, area);
 
@@ -209,14 +217,8 @@ fn draw_feed(app: &mut App, f: &mut Frame, area: Rect) {
     let height = inner.height as usize;
     let sel = app.dashboard.feed_sel;
     let off = match sel {
-        None => 0,
-        Some(s) => {
-            if s >= height {
-                s + 1 - height
-            } else {
-                0
-            }
-        }
+        Some(s) if s >= height => s + 1 - height,
+        _ => 0,
     };
     let width = inner.width as usize;
 
@@ -255,7 +257,12 @@ fn draw_feed(app: &mut App, f: &mut Frame, area: Rect) {
                 ),
                 MarketEventKind::BestPriceMove { from, to } => (
                     "price",
-                    format!("{} → {} {}", theme::fmt_coins(*from), theme::fmt_coins(*to), icons.coin),
+                    format!(
+                        "{} → {} {}",
+                        theme::fmt_coins(*from),
+                        theme::fmt_coins(*to),
+                        icons.coin
+                    ),
                 ),
             };
             let name = truncate(&pretty_name(&event.item), width.saturating_sub(32));

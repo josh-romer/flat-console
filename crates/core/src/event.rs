@@ -70,7 +70,9 @@ impl FetchRequest {
         match self {
             FetchRequest::Static(kind) => format!("static:{kind:?}"),
             FetchRequest::OrderBook { .. } => "orders".to_string(),
-            FetchRequest::History { item, start, end, .. } => {
+            FetchRequest::History {
+                item, start, end, ..
+            } => {
                 format!("history:{item}:{start}:{end}")
             }
             FetchRequest::Image(key) => format!("image:{}", key.url_path()),
@@ -96,11 +98,19 @@ pub struct Snapshot<T> {
 
 impl<T> Snapshot<T> {
     pub fn fresh(data: T) -> Self {
-        Snapshot { data, freshness: Freshness::Fresh, age_secs: Some(0) }
+        Snapshot {
+            data,
+            freshness: Freshness::Fresh,
+            age_secs: Some(0),
+        }
     }
 
     pub fn stale(data: T, age_secs: Option<u64>) -> Self {
-        Snapshot { data, freshness: Freshness::Stale, age_secs }
+        Snapshot {
+            data,
+            freshness: Freshness::Stale,
+            age_secs,
+        }
     }
 }
 

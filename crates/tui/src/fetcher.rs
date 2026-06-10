@@ -13,8 +13,7 @@ use std::time::{Duration, Instant};
 
 use flat_console_core::endpoints::Hosts;
 use flat_console_core::event::{
-    AppEvent, FetchError, FetchRequest, FetchResult, Freshness, Snapshot, StaticKind,
-    StaticPayload,
+    AppEvent, FetchError, FetchRequest, FetchResult, Freshness, Snapshot, StaticKind, StaticPayload,
 };
 use flat_console_core::models::{HistoryResponse, Item, Monster, OrderBook, Recipe};
 use tokio::sync::mpsc;
@@ -64,28 +63,47 @@ impl ApiClient {
 
     /// Read-through fetch: fresh cache wins, otherwise network, with stale
     /// cache served on network failure.
-    async fn get(&self, url: &str, cache_key: &str, ttl: Ttl, force: bool) -> Result<Fetched, FetchError> {
+    async fn get(
+        &self,
+        url: &str,
+        cache_key: &str,
+        ttl: Ttl,
+        force: bool,
+    ) -> Result<Fetched, FetchError> {
         let cached = self.cache.load(cache_key, ttl);
         if !force {
             if let CacheHit::Fresh(bytes, age) = cached {
-                return Ok(Fetched { bytes, freshness: Freshness::Fresh, age_secs: Some(age) });
+                return Ok(Fetched {
+                    bytes,
+                    freshness: Freshness::Fresh,
+                    age_secs: Some(age),
+                });
             }
         }
 
         match self.get_network(url).await {
             Ok(bytes) => {
                 let _ = self.cache.save(cache_key, &bytes);
-                Ok(Fetched { bytes, freshness: Freshness::Fresh, age_secs: Some(0) })
+                Ok(Fetched {
+                    bytes,
+                    freshness: Freshness::Fresh,
+                    age_secs: Some(0),
+                })
             }
             Err(err) => {
                 // Stale-if-error: any cached copy beats an error screen.
-                match self.cache.load(cache_key, Ttl::Forever) {
+                match self.cache.load(cache_key, ttl) {
                     CacheHit::Fresh(bytes, age) => Ok(Fetched {
                         bytes,
                         freshness: Freshness::Stale,
                         age_secs: Some(age),
                     }),
-                    _ => Err(err),
+                    CacheHit::Stale(bytes, age) => Ok(Fetched {
+                        bytes,
+                        freshness: Freshness::Stale,
+                        age_secs: age,
+                    }),
+                    CacheHit::Miss => Err(err),
                 }
             }
         }
@@ -115,7 +133,10 @@ impl ApiClient {
         if !response.status().is_success() {
             return Err(FetchError(format!("HTTP {}", response.status().as_u16())));
         }
-        let bytes = response.bytes().await.map_err(|e| FetchError(humanize(&e)))?;
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| FetchError(humanize(&e)))?;
         Ok(bytes.to_vec())
     }
 
@@ -127,32 +148,39 @@ impl ApiClient {
                     StaticKind::Recipes => (self.hosts.recipes_json(), "static/make-items.json"),
                     StaticKind::Monsters => (self.hosts.monsters_json(), "static/monsters.json"),
                 };
-                let result = self.get(&url, key, STATIC_TTL, false).await.and_then(|fetched| {
-                    let payload = match kind {
-                        StaticKind::Items => serde_json::from_slice::<Vec<Item>>(&fetched.bytes)
-                            .map(StaticPayload::Items),
-                        StaticKind::Recipes => {
-                            serde_json::from_slice::<Vec<Recipe>>(&fetched.bytes)
-                                .map(StaticPayload::Recipes)
+                let result = self
+                    .get(&url, key, STATIC_TTL, false)
+                    .await
+                    .and_then(|fetched| {
+                        let payload = match kind {
+                            StaticKind::Items => {
+                                serde_json::from_slice::<Vec<Item>>(&fetched.bytes)
+                                    .map(StaticPayload::Items)
+                            }
+                            StaticKind::Recipes => {
+                                serde_json::from_slice::<Vec<Recipe>>(&fetched.bytes)
+                                    .map(StaticPayload::Recipes)
+                            }
+                            StaticKind::Monsters => {
+                                serde_json::from_slice::<Vec<Monster>>(&fetched.bytes)
+                                    .map(StaticPayload::Monsters)
+                            }
                         }
-                        StaticKind::Monsters => {
-                            serde_json::from_slice::<Vec<Monster>>(&fetched.bytes)
-                                .map(StaticPayload::Monsters)
-                        }
-                    }
-                    .map_err(|e| FetchError(format!("decode: {e}")))?;
-                    Ok(Snapshot {
-                        data: payload,
-                        freshness: fetched.freshness,
-                        age_secs: fetched.age_secs,
-                    })
-                });
+                        .map_err(|e| FetchError(format!("decode: {e}")))?;
+                        Ok(Snapshot {
+                            data: payload,
+                            freshness: fetched.freshness,
+                            age_secs: fetched.age_secs,
+                        })
+                    });
                 FetchResult::Static { kind, result }
             }
             FetchRequest::OrderBook { force } => {
                 let url = self.hosts.order_book_all();
-                let result = self.get(&url, "orders/all.json", ORDERS_TTL, force).await.and_then(
-                    |fetched| {
+                let result = self
+                    .get(&url, "orders/all.json", ORDERS_TTL, force)
+                    .await
+                    .and_then(|fetched| {
                         let book = serde_json::from_slice::<OrderBook>(&fetched.bytes)
                             .map_err(|e| FetchError(format!("decode: {e}")))?;
                         Ok(Snapshot {
@@ -160,11 +188,15 @@ impl ApiClient {
                             freshness: fetched.freshness,
                             age_secs: fetched.age_secs,
                         })
-                    },
-                );
+                    });
                 FetchResult::OrderBook(result)
             }
-            FetchRequest::History { item, start, end, force } => {
+            FetchRequest::History {
+                item,
+                start,
+                end,
+                force,
+            } => {
                 let url = self.hosts.history(&item, start, end);
                 let key = format!("history/{item}/{start}_{end}.json");
                 // Windows that ended before today never change.
@@ -182,7 +214,12 @@ impl ApiClient {
                         age_secs: fetched.age_secs,
                     })
                 });
-                FetchResult::History { item, start, end, result }
+                FetchResult::History {
+                    item,
+                    start,
+                    end,
+                    result,
+                }
             }
             FetchRequest::Image(key) => {
                 let url = self.hosts.image(&key);
@@ -218,7 +255,11 @@ pub async fn run(
     let in_flight: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
     while let Some(request) = requests.recv().await {
         let key = request.coalesce_key();
-        if !in_flight.lock().expect("in_flight lock").insert(key.clone()) {
+        if !in_flight
+            .lock()
+            .expect("in_flight lock")
+            .insert(key.clone())
+        {
             continue;
         }
         let client = Arc::clone(&client);

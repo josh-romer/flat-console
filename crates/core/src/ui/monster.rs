@@ -57,7 +57,9 @@ pub fn draw_monster_detail(
         f.buffer_mut(),
     );
 
-    let Some(monster) = app.store.monster(name) else { return };
+    let Some(monster) = app.store.monster(name) else {
+        return;
+    };
 
     let stat = |label: &str, value: String, color| {
         Line::from(vec![
@@ -67,12 +69,19 @@ pub fn draw_monster_detail(
     };
     let lines = vec![
         Line::default(),
-        stat("hitpoints", format!("{} {}", monster.hp, icons.heart), theme::SELL),
+        stat(
+            "hitpoints",
+            format!("{} {}", monster.hp, icons.heart),
+            theme::SELL,
+        ),
         stat("max hit", monster.max_hit.to_string(), theme::TEXT),
         stat("accuracy", monster.accuracy.to_string(), theme::TEXT),
         stat(
             "defence",
-            format!("{} melee · {} magic", monster.defence, monster.magic_defence),
+            format!(
+                "{} melee · {} magic",
+                monster.defence, monster.magic_defence
+            ),
             theme::TEXT,
         ),
         stat(
@@ -129,17 +138,26 @@ pub fn draw_monster_detail(
             let known = app.store.item(&drop.item).is_some();
             let name_style = if known { style } else { style.fg(theme::MUTED) };
             let unique = if drop.unique {
-                Span::styled(format!("  {} unique", app.icons.unique), Style::new().fg(theme::MAGIC))
+                Span::styled(
+                    format!("  {} unique", app.icons.unique),
+                    Style::new().fg(theme::MAGIC),
+                )
             } else {
                 Span::raw("")
             };
             let name = truncate(&pretty_name(&drop.item), width.saturating_sub(28));
             Line::from(vec![
                 Span::styled(marker, theme::accent()),
-                Span::styled(format!("{} ", app.icons.drop), Style::new().fg(theme::MAGIC)),
+                Span::styled(
+                    format!("{} ", app.icons.drop),
+                    Style::new().fg(theme::MAGIC),
+                ),
                 Span::styled(format!("{name:<28}"), name_style),
                 Span::styled(format!(" {qty:<8}"), theme::muted()),
-                Span::styled(format!(" {:<8}", drop.rate_label()), Style::new().fg(theme::INFO)),
+                Span::styled(
+                    format!(" {:<8}", drop.rate_label()),
+                    Style::new().fg(theme::INFO),
+                ),
                 unique,
             ])
         })

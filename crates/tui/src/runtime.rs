@@ -13,6 +13,11 @@ pub fn map_key(event: crossterm::event::KeyEvent) -> Option<Key> {
     if event.kind != KeyEventKind::Press && event.kind != KeyEventKind::Repeat {
         return None;
     }
+    // Alt chords aren't bound to anything; swallowing them also prevents a
+    // raw ESC+key burst (e.g. from a paste) from typing into filters.
+    if event.modifiers.contains(KeyModifiers::ALT) {
+        return None;
+    }
     let ctrl = event.modifiers.contains(KeyModifiers::CONTROL);
     Some(match event.code {
         KeyCode::Char(c) if ctrl => Key::Ctrl(c.to_ascii_lowercase()),

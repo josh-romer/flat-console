@@ -59,7 +59,9 @@ pub fn bucket_history(rows: &[HistoryRow], start: NaiveDate, end: NaiveDate) -> 
             continue; // unfilled order, not a trade
         }
         let date = row.completed_on.with_timezone(&Local).date_naive();
-        let Ok(idx) = usize::try_from((date - start).num_days()) else { continue };
+        let Ok(idx) = usize::try_from((date - start).num_days()) else {
+            continue;
+        };
         if idx >= buckets.len() {
             continue;
         }
@@ -84,8 +86,11 @@ pub fn bucket_history(rows: &[HistoryRow], start: NaiveDate, end: NaiveDate) -> 
         if acc.sell_qty > 0.0 {
             bucket.sell_vwap = Some(acc.sell_value / acc.sell_qty);
         }
-        bucket.volume =
-            if acc.sell_qty > 0.0 { acc.sell_qty as u64 } else { acc.buy_qty as u64 };
+        bucket.volume = if acc.sell_qty > 0.0 {
+            acc.sell_qty as u64
+        } else {
+            acc.buy_qty as u64
+        };
     }
     buckets
 }
@@ -110,7 +115,13 @@ pub fn stats(buckets: &[DayBucket]) -> Option<HistoryStats> {
     if n == 0 {
         return None;
     }
-    Some(HistoryStats { min, max, avg: sum / n as f64, last: last.unwrap_or(0), volume })
+    Some(HistoryStats {
+        min,
+        max,
+        avg: sum / n as f64,
+        last: last.unwrap_or(0),
+        volume,
+    })
 }
 
 /// Price lines + volume sparkline. Shows a placeholder when there isn't
@@ -144,7 +155,11 @@ pub fn draw_price_chart(f: &mut Frame, area: Rect, buckets: &[DayBucket], loadin
         return;
     }
 
-    let prices: Vec<f64> = buy_points.iter().chain(&sell_points).map(|&(_, p)| p).collect();
+    let prices: Vec<f64> = buy_points
+        .iter()
+        .chain(&sell_points)
+        .map(|&(_, p)| p)
+        .collect();
     let mut y_min = prices.iter().copied().fold(f64::INFINITY, f64::min);
     let mut y_max = prices.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     // Degenerate-bounds guard: flat series still gets a visible band.
@@ -200,7 +215,10 @@ pub fn draw_price_chart(f: &mut Frame, area: Rect, buckets: &[DayBucket], loadin
             .style(Style::new().fg(theme::INFO));
         let [label_area, spark_area] =
             Layout::horizontal([Constraint::Length(4), Constraint::Min(0)]).areas(volume_area);
-        f.render_widget(Paragraph::new(Span::styled("vol", theme::muted())), label_area);
+        f.render_widget(
+            Paragraph::new(Span::styled("vol", theme::muted())),
+            label_area,
+        );
         f.render_widget(spark, spark_area);
     }
 }

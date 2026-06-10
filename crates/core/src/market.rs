@@ -14,11 +14,23 @@ use crate::models::{Direction, OrderBook};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum MarketEventKind {
-    Posted { price: i64, qty: i64 },
-    Closed { price: i64, qty: i64 },
+    Posted {
+        price: i64,
+        qty: i64,
+    },
+    Closed {
+        price: i64,
+        qty: i64,
+    },
     /// Quantity decreased at the same price level — a (partial) fill.
-    Filled { price: i64, qty: i64 },
-    BestPriceMove { from: i64, to: i64 },
+    Filled {
+        price: i64,
+        qty: i64,
+    },
+    BestPriceMove {
+        from: i64,
+        to: i64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -60,8 +72,8 @@ pub fn diff_books(prev: &OrderBook, next: &OrderBook) -> Vec<MarketEvent> {
     fn index(book: &OrderBook) -> HashMap<Level<'_>, i64> {
         let mut map: HashMap<Level<'_>, i64> = HashMap::new();
         for o in &book.orders {
-            *map.entry((o.item_name.as_str(), o.direction, o.item_price)).or_default() +=
-                o.available;
+            *map.entry((o.item_name.as_str(), o.direction, o.item_price))
+                .or_default() += o.available;
         }
         map
     }
@@ -75,12 +87,24 @@ pub fn diff_books(prev: &OrderBook, next: &OrderBook) -> Vec<MarketEvent> {
     for (&(item, dir, price), &qty) in &after {
         match before.get(&(item, dir, price)) {
             None => posts.push(stamp(item, dir, MarketEventKind::Posted { price, qty })),
-            Some(&old) if qty < old => {
-                fills.push(stamp(item, dir, MarketEventKind::Filled { price, qty: old - qty }))
-            }
+            Some(&old) if qty < old => fills.push(stamp(
+                item,
+                dir,
+                MarketEventKind::Filled {
+                    price,
+                    qty: old - qty,
+                },
+            )),
             Some(&old) if qty > old => {
                 // More quantity at an existing level: someone posted on top.
-                posts.push(stamp(item, dir, MarketEventKind::Posted { price, qty: qty - old }))
+                posts.push(stamp(
+                    item,
+                    dir,
+                    MarketEventKind::Posted {
+                        price,
+                        qty: qty - old,
+                    },
+                ))
             }
             _ => {}
         }
@@ -109,7 +133,11 @@ pub fn diff_books(prev: &OrderBook, next: &OrderBook) -> Vec<MarketEvent> {
     for ((item, dir), &to) in &best_after {
         if let Some(&from) = best_before.get(&(item.clone(), *dir)) {
             if from != to {
-                moves.push(stamp(item, *dir, MarketEventKind::BestPriceMove { from, to }));
+                moves.push(stamp(
+                    item,
+                    *dir,
+                    MarketEventKind::BestPriceMove { from, to },
+                ));
             }
         }
     }
@@ -209,7 +237,10 @@ pub fn update_movers(movers: &mut HashMap<(String, Direction), Mover>, book: &Or
         movers
             .entry(key)
             .and_modify(|m| m.last = price)
-            .or_insert(Mover { first: price, last: price });
+            .or_insert(Mover {
+                first: price,
+                last: price,
+            });
     }
 }
 
@@ -220,7 +251,10 @@ pub fn top_movers(
 ) -> Vec<(&(String, Direction), &Mover)> {
     let mut entries: Vec<_> = movers.iter().filter(|(_, m)| m.first != m.last).collect();
     entries.sort_by(|a, b| {
-        b.1.pct().abs().partial_cmp(&a.1.pct().abs()).unwrap_or(std::cmp::Ordering::Equal)
+        b.1.pct()
+            .abs()
+            .partial_cmp(&a.1.pct().abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
     });
     entries.truncate(limit);
     entries
@@ -232,7 +266,12 @@ mod tests {
     use crate::models::Order;
 
     fn order(item: &str, price: i64, dir: Direction, qty: i64) -> Order {
-        Order { item_name: item.into(), item_price: price, direction: dir, available: qty }
+        Order {
+            item_name: item.into(),
+            item_price: price,
+            direction: dir,
+            available: qty,
+        }
     }
 
     fn book(orders: Vec<Order>) -> OrderBook {
@@ -253,8 +292,10 @@ mod tests {
                                                    // bones gone -> closed
         ]);
         let events = diff_books(&prev, &next);
-        assert!(events.iter().any(|e| e.item == "logs"
-            && matches!(e.kind, MarketEventKind::Filled { price: 3, qty: 40 })));
+        assert!(events
+            .iter()
+            .any(|e| e.item == "logs"
+                && matches!(e.kind, MarketEventKind::Filled { price: 3, qty: 40 })));
         assert!(events.iter().any(|e| e.item == "iron_bar"
             && matches!(e.kind, MarketEventKind::Posted { price: 12, qty: 5 })));
         assert!(events.iter().any(|e| e.item == "bones"
@@ -271,10 +312,9 @@ mod tests {
         ]);
         let next = book(vec![order("gold_bar", 90, Direction::Sell, 5)]);
         let events = diff_books(&prev, &next);
-        assert!(events.iter().any(|e| matches!(
-            e.kind,
-            MarketEventKind::BestPriceMove { from: 80, to: 90 }
-        )));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e.kind, MarketEventKind::BestPriceMove { from: 80, to: 90 })));
     }
 
     #[test]
@@ -291,8 +331,14 @@ mod tests {
     #[test]
     fn movers_track_session_extremes() {
         let mut movers = HashMap::new();
-        update_movers(&mut movers, &book(vec![order("x", 100, Direction::Sell, 1)]));
-        update_movers(&mut movers, &book(vec![order("x", 120, Direction::Sell, 1)]));
+        update_movers(
+            &mut movers,
+            &book(vec![order("x", 100, Direction::Sell, 1)]),
+        );
+        update_movers(
+            &mut movers,
+            &book(vec![order("x", 120, Direction::Sell, 1)]),
+        );
         let top = top_movers(&movers, 5);
         assert_eq!(top.len(), 1);
         assert!((top[0].1.pct() - 20.0).abs() < 1e-9);

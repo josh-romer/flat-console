@@ -21,7 +21,9 @@ pub struct Sprite {
 impl Sprite {
     pub fn decode(bytes: &[u8]) -> Option<Sprite> {
         let img = image::load_from_memory(bytes).ok()?;
-        Some(Sprite { rgba: img.to_rgba8() })
+        Some(Sprite {
+            rgba: img.to_rgba8(),
+        })
     }
 }
 
@@ -121,12 +123,18 @@ pub fn render_halfblocks(sprite: &Sprite, area: Rect, buf: &mut Buffer) {
     for cy in 0..out_h.div_ceil(2) {
         for cx in 0..out_w {
             let top = sample(cx, cy * 2);
-            let bottom = if cy * 2 + 1 < out_h { sample(cx, cy * 2 + 1) } else { None };
+            let bottom = if cy * 2 + 1 < out_h {
+                sample(cx, cy * 2 + 1)
+            } else {
+                None
+            };
             let (x, y) = (x0 + cx as u16, y0 + cy as u16);
             if x >= area.right() || y >= area.bottom() {
                 continue;
             }
-            let Some(cell) = buf.cell_mut((x, y)) else { continue };
+            let Some(cell) = buf.cell_mut((x, y)) else {
+                continue;
+            };
             match (top, bottom) {
                 (Some(t), Some(b)) => {
                     cell.set_char('▀')

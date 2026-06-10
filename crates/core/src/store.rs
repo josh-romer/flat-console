@@ -10,12 +10,11 @@ use chrono::NaiveDate;
 use web_time::Instant;
 
 use crate::event::{FetchError, Freshness, Snapshot, StaticKind, StaticPayload};
-use crate::models::{
-    Direction, HistoryRow, Item, Monster, Order, OrderBook, Recipe, Skill,
-};
+use crate::models::{Direction, HistoryRow, Item, Monster, Order, OrderBook, Recipe, Skill};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub enum LoadStatus {
+    #[default]
     Pending,
     Loaded(Freshness),
     Failed(String),
@@ -73,8 +72,8 @@ impl OrderState {
             }
         }
         for orders in by_item.values_mut() {
-            orders.buys.sort_by(|a, b| b.item_price.cmp(&a.item_price));
-            orders.sells.sort_by(|a, b| a.item_price.cmp(&b.item_price));
+            orders.buys.sort_by_key(|o| std::cmp::Reverse(o.item_price));
+            orders.sells.sort_by_key(|o| o.item_price);
         }
         self.by_item = by_item;
         self.book = Some(snap.data);
@@ -135,12 +134,6 @@ pub struct DataStore {
     pub items_status: LoadStatus,
     pub recipes_status: LoadStatus,
     pub monsters_status: LoadStatus,
-}
-
-impl Default for LoadStatus {
-    fn default() -> Self {
-        LoadStatus::Pending
-    }
 }
 
 impl DataStore {
@@ -214,7 +207,10 @@ impl DataStore {
         self.crafted_by.clear();
         self.used_in.clear();
         for (ri, recipe) in self.recipes.iter().enumerate() {
-            self.crafted_by.entry(recipe.item.clone()).or_default().push(ri);
+            self.crafted_by
+                .entry(recipe.item.clone())
+                .or_default()
+                .push(ri);
             for mat in &recipe.materials {
                 self.used_in.entry(mat.item.clone()).or_default().push(ri);
             }
@@ -223,7 +219,10 @@ impl DataStore {
         self.dropped_by.clear();
         for (mi, monster) in self.monsters.iter().enumerate() {
             for (di, drop) in monster.drops.iter().enumerate() {
-                self.dropped_by.entry(drop.item.clone()).or_default().push((mi, di));
+                self.dropped_by
+                    .entry(drop.item.clone())
+                    .or_default()
+                    .push((mi, di));
             }
         }
 
@@ -267,7 +266,11 @@ impl DataStore {
             .map(|(i, _)| i)
             .collect();
         if !drops.is_empty() {
-            categories.push(Category { kind: CategoryKind::Drops, label: "Drops", members: drops });
+            categories.push(Category {
+                kind: CategoryKind::Drops,
+                label: "Drops",
+                members: drops,
+            });
         }
 
         let materials: Vec<usize> = self
@@ -363,7 +366,10 @@ mod tests {
                 item: "iron_sword".into(),
                 amount: 1,
                 level: 10,
-                materials: vec![Material { item: "iron_bar".into(), amount: 2 }],
+                materials: vec![Material {
+                    item: "iron_bar".into(),
+                    amount: 2,
+                }],
                 skill: Skill::Forging,
                 map_key: None,
                 label: None,
@@ -421,10 +427,30 @@ mod tests {
         let mut state = OrderState::default();
         let book = OrderBook {
             orders: vec![
-                Order { item_name: "x".into(), item_price: 5, direction: Direction::Buy, available: 1 },
-                Order { item_name: "x".into(), item_price: 9, direction: Direction::Buy, available: 1 },
-                Order { item_name: "x".into(), item_price: 20, direction: Direction::Sell, available: 1 },
-                Order { item_name: "x".into(), item_price: 12, direction: Direction::Sell, available: 1 },
+                Order {
+                    item_name: "x".into(),
+                    item_price: 5,
+                    direction: Direction::Buy,
+                    available: 1,
+                },
+                Order {
+                    item_name: "x".into(),
+                    item_price: 9,
+                    direction: Direction::Buy,
+                    available: 1,
+                },
+                Order {
+                    item_name: "x".into(),
+                    item_price: 20,
+                    direction: Direction::Sell,
+                    available: 1,
+                },
+                Order {
+                    item_name: "x".into(),
+                    item_price: 12,
+                    direction: Direction::Sell,
+                    available: 1,
+                },
             ],
         };
         state.apply(Snapshot::fresh(book));

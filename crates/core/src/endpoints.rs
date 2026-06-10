@@ -73,7 +73,10 @@ mod tests {
     #[test]
     fn native_urls() {
         let h = Hosts::native();
-        assert_eq!(h.order_book_all(), "https://market.flatmmo.com/market/listing/all/");
+        assert_eq!(
+            h.order_book_all(),
+            "https://market.flatmmo.com/market/listing/all/"
+        );
         let d = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
         let e = NaiveDate::from_ymd_opt(2026, 6, 9).unwrap();
         assert_eq!(
@@ -91,6 +94,9 @@ mod tests {
         let h = Hosts::web();
         assert_eq!(h.order_book_all(), "/api/market/listing/all/");
         assert_eq!(h.items_json(), "/api/data/items.json");
-        assert_eq!(h.image(&ImageKey::Item("stardust".into())), "/api/img/items/stardust.png");
+        assert_eq!(
+            h.image(&ImageKey::Item("stardust".into())),
+            "/api/img/items/stardust.png"
+        );
     }
 }

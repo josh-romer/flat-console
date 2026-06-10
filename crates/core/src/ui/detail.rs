@@ -26,7 +26,10 @@ pub fn draw_item_detail(
     let title = Line::from(vec![
         Span::styled(format!(" {} ", icons.items_tab), theme::accent()),
         Span::styled(pretty_name(name), Style::new().fg(theme::TEXT).bold()),
-        Span::styled(format!("  [{}] ", state.range.label()), Style::new().fg(theme::INFO)),
+        Span::styled(
+            format!("  [{}] ", state.range.label()),
+            Style::new().fg(theme::INFO),
+        ),
     ]);
     let block = Block::new()
         .borders(Borders::ALL)
@@ -97,7 +100,9 @@ fn draw_header(
         f.buffer_mut(),
     );
 
-    let Some(item) = app.store.item(name) else { return };
+    let Some(item) = app.store.item(name) else {
+        return;
+    };
     let (bid, ask) = app.store.orders.best(name);
 
     let mut lines: Vec<Line> = Vec::new();
@@ -115,7 +120,14 @@ fn draw_header(
             Style::new().fg(theme::GOLD),
         ),
         Span::styled(format!("  ·  stack {}", item.max_stack), theme::muted()),
-        Span::styled(if item.tradable { "  ·  tradable" } else { "  ·  untradable" }, theme::muted()),
+        Span::styled(
+            if item.tradable {
+                "  ·  tradable"
+            } else {
+                "  ·  untradable"
+            },
+            theme::muted(),
+        ),
     ]));
 
     let bid_price = bid.map(|o| o.item_price);
@@ -123,7 +135,11 @@ fn draw_header(
     let spread = match (bid_price, ask_price) {
         (Some(b), Some(a)) if b > 0 => {
             let diff = a - b;
-            format!("  ·  spread {} ({:.1}%)", theme::fmt_coins(diff), diff as f64 / b as f64 * 100.0)
+            format!(
+                "  ·  spread {} ({:.1}%)",
+                theme::fmt_coins(diff),
+                diff as f64 / b as f64 * 100.0
+            )
         }
         _ => String::new(),
     };
@@ -134,7 +150,10 @@ fn draw_header(
                 .unwrap_or_else(|| "—".into()),
             Style::new().fg(theme::TEXT),
         ),
-        Span::styled(format!("   {} ask ", icons.sell), Style::new().fg(theme::SELL)),
+        Span::styled(
+            format!("   {} ask ", icons.sell),
+            Style::new().fg(theme::SELL),
+        ),
         Span::styled(
             ask.map(|o| format!("{} ×{}", theme::fmt_coins(o.item_price), o.available))
                 .unwrap_or_else(|| "—".into()),
@@ -149,10 +168,22 @@ fn draw_header(
         if let Some(s) = chart::stats(&buckets) {
             lines.push(Line::from(vec![
                 Span::styled(format!("{}: ", state.range.label()), theme::muted()),
-                Span::styled(format!("min {} ", theme::fmt_coins(s.min)), Style::new().fg(theme::TEXT)),
-                Span::styled(format!("max {} ", theme::fmt_coins(s.max)), Style::new().fg(theme::TEXT)),
-                Span::styled(format!("avg {} ", theme::fmt_coins(s.avg.round() as i64)), Style::new().fg(theme::TEXT)),
-                Span::styled(format!("vol {}", theme::fmt_coins(s.volume as i64)), Style::new().fg(theme::INFO)),
+                Span::styled(
+                    format!("min {} ", theme::fmt_coins(s.min)),
+                    Style::new().fg(theme::TEXT),
+                ),
+                Span::styled(
+                    format!("max {} ", theme::fmt_coins(s.max)),
+                    Style::new().fg(theme::TEXT),
+                ),
+                Span::styled(
+                    format!("avg {} ", theme::fmt_coins(s.avg.round() as i64)),
+                    Style::new().fg(theme::TEXT),
+                ),
+                Span::styled(
+                    format!("vol {}", theme::fmt_coins(s.volume as i64)),
+                    Style::new().fg(theme::INFO),
+                ),
             ]));
         }
     }
@@ -184,12 +215,18 @@ fn draw_order_book(app: &App, name: &str, f: &mut Frame, area: Rect) {
                     .join("  ")
             };
             lines.push(Line::from(vec![
-                Span::styled(format!(" {} BUY  ", icons.buy), Style::new().fg(theme::BUY).bold()),
+                Span::styled(
+                    format!(" {} BUY  ", icons.buy),
+                    Style::new().fg(theme::BUY).bold(),
+                ),
                 Span::styled(levels(&orders.buys), Style::new().fg(theme::TEXT)),
             ]));
             lines.push(Line::default());
             lines.push(Line::from(vec![
-                Span::styled(format!(" {} SELL ", icons.sell), Style::new().fg(theme::SELL).bold()),
+                Span::styled(
+                    format!(" {} SELL ", icons.sell),
+                    Style::new().fg(theme::SELL).bold(),
+                ),
                 Span::styled(levels(&orders.sells), Style::new().fg(theme::TEXT)),
             ]));
         }
@@ -197,7 +234,10 @@ fn draw_order_book(app: &App, name: &str, f: &mut Frame, area: Rect) {
     }
     if let Some(age) = app.store.orders.age_secs() {
         lines.push(Line::default());
-        lines.push(Line::from(Span::styled(format!(" as of {age}s ago"), theme::muted())));
+        lines.push(Line::from(Span::styled(
+            format!(" as of {age}s ago"),
+            theme::muted(),
+        )));
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
@@ -240,7 +280,11 @@ fn draw_links(app: &App, state: &ItemDetailState, f: &mut Frame, area: Rect) {
                 LinkKind::DroppedBy => (icons.drop, "dropped by", theme::MAGIC),
             };
             let marker = if i == sel { "▌" } else { " " };
-            let style = if i == sel { theme::selected_row().fg(theme::TEXT) } else { Style::new().fg(theme::TEXT) };
+            let style = if i == sel {
+                theme::selected_row().fg(theme::TEXT)
+            } else {
+                Style::new().fg(theme::TEXT)
+            };
             let text = format!("{icon} {prefix}: {label}");
             Line::from(vec![
                 Span::styled(marker, theme::accent()),

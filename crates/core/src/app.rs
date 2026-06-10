@@ -10,9 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use chrono::NaiveDate;
 use web_time::Instant;
 
-use crate::event::{
-    AppEvent, FetchRequest, FetchResult, ImageKey, StaticKind,
-};
+use crate::event::{AppEvent, FetchRequest, FetchResult, ImageKey, StaticKind};
 use crate::keys::Key;
 use crate::market::{diff_books, update_movers, MarketEvent, Mover, TrendSeries};
 use crate::models::{pretty_name, Direction, OrderBook};
@@ -272,7 +270,10 @@ impl App {
             view: View::Items,
             pages: Vec::new(),
             overlay: Overlay::None,
-            items_browser: BrowserState { focus: Some(BrowserCol::Entries), ..Default::default() },
+            items_browser: BrowserState {
+                focus: Some(BrowserCol::Entries),
+                ..Default::default()
+            },
             monsters_browser: BrowserState {
                 focus: Some(BrowserCol::Entries),
                 ..Default::default()
@@ -363,7 +364,7 @@ impl App {
         if self.pages.is_empty() {
             if let Some(browser) = self.current_browser_mut() {
                 if browser.filter.as_ref().is_some_and(|f| f.editing) {
-                    return self.on_filter_key(key, reqs);
+                    return self.on_filter_key(key);
                 }
             }
         }
@@ -372,7 +373,7 @@ impl App {
         if self.pending_g {
             self.pending_g = false;
             if key == Key::Char('g') {
-                self.goto_top(reqs);
+                self.goto_top();
             }
             return;
         }
@@ -465,12 +466,15 @@ impl App {
             Some(index) => index.query(""),
             None => Vec::new(),
         };
-        self.overlay = Overlay::Fuzzy(FuzzyState { query: String::new(), sel: 0, results });
+        self.overlay = Overlay::Fuzzy(FuzzyState {
+            query: String::new(),
+            sel: 0,
+            results,
+        });
     }
 
     fn on_fuzzy_key(&mut self, key: Key, reqs: &mut Vec<FetchRequest>) {
-        let Overlay::Fuzzy(mut state) = std::mem::replace(&mut self.overlay, Overlay::None)
-        else {
+        let Overlay::Fuzzy(mut state) = std::mem::replace(&mut self.overlay, Overlay::None) else {
             return;
         };
         let mut closed = false;
@@ -520,10 +524,12 @@ impl App {
         state.sel = 0;
     }
 
-    fn on_filter_key(&mut self, key: Key, reqs: &mut Vec<FetchRequest>) {
+    fn on_filter_key(&mut self, key: Key) {
         let view = self.view;
         {
-            let Some(browser) = self.current_browser_mut() else { return };
+            let Some(browser) = self.current_browser_mut() else {
+                return;
+            };
             match key {
                 Key::Esc => browser.filter = None,
                 Key::Enter => {
@@ -550,7 +556,7 @@ impl App {
         if let Some(browser) = self.current_browser_mut() {
             browser.entry.clamp(len);
         }
-        self.after_selection_change(reqs);
+        self.after_selection_change();
     }
 
     fn on_browser_key(&mut self, key: Key, reqs: &mut Vec<FetchRequest>) -> bool {
@@ -562,7 +568,9 @@ impl App {
             View::Monsters => self.store.tiers.len(),
             View::Market => 0,
         };
-        let Some(browser) = self.current_browser_mut() else { return false };
+        let Some(browser) = self.current_browser_mut() else {
+            return false;
+        };
         let focus = browser.focus();
         let mut selection_changed = false;
         match key {
@@ -637,18 +645,21 @@ impl App {
                 }
             }
             Key::Char('/') => {
-                browser.filter = Some(FilterState { text: String::new(), editing: true });
+                browser.filter = Some(FilterState {
+                    text: String::new(),
+                    editing: true,
+                });
                 browser.focus = Some(BrowserCol::Entries);
             }
             _ => return false,
         }
         if selection_changed {
-            self.after_selection_change(reqs);
+            self.after_selection_change();
         }
         true
     }
 
-    fn goto_top(&mut self, reqs: &mut Vec<FetchRequest>) {
+    fn goto_top(&mut self) {
         match self.view {
             View::Items | View::Monsters => {
                 if let Some(browser) = self.current_browser_mut() {
@@ -660,7 +671,7 @@ impl App {
                         BrowserCol::Entries => browser.entry = Cursor::default(),
                     }
                 }
-                self.after_selection_change(reqs);
+                self.after_selection_change();
             }
             View::Market => {
                 if !self.dashboard.feed.is_empty() {
@@ -691,8 +702,11 @@ impl App {
             Key::Char('G') => self.dashboard.feed_sel = None,
             Key::Char('p') => self.dashboard.paused = !self.dashboard.paused,
             Key::Char('+') | Key::Char('=') => {
-                self.dashboard.poll_secs =
-                    self.dashboard.poll_secs.saturating_sub(15).max(POLL_MIN_SECS);
+                self.dashboard.poll_secs = self
+                    .dashboard
+                    .poll_secs
+                    .saturating_sub(15)
+                    .max(POLL_MIN_SECS);
             }
             Key::Char('-') => {
                 self.dashboard.poll_secs = (self.dashboard.poll_secs + 15).min(POLL_MAX_SECS);
@@ -712,8 +726,15 @@ impl App {
 
     fn on_page_key(&mut self, key: Key, reqs: &mut Vec<FetchRequest>) -> bool {
         enum PageRef {
-            Item { name: String, range: ChartRange, link_sel: usize },
-            Monster { name: String, drop_sel: usize },
+            Item {
+                name: String,
+                range: ChartRange,
+                link_sel: usize,
+            },
+            Monster {
+                name: String,
+                drop_sel: usize,
+            },
         }
         let snapshot = match self.pages.last() {
             Some(Page::Item(s)) => PageRef::Item {
@@ -721,21 +742,29 @@ impl App {
                 range: s.range,
                 link_sel: s.link_sel,
             },
-            Some(Page::Monster(s)) => {
-                PageRef::Monster { name: s.name.clone(), drop_sel: s.drop_sel }
-            }
+            Some(Page::Monster(s)) => PageRef::Monster {
+                name: s.name.clone(),
+                drop_sel: s.drop_sel,
+            },
             None => return false,
         };
 
         match snapshot {
-            PageRef::Item { name, range, link_sel } => match key {
+            PageRef::Item {
+                name,
+                range,
+                link_sel,
+            } => match key {
                 Key::Char('h') => {
                     self.pages.pop();
                     true
                 }
                 Key::Char('[') | Key::Char(']') => {
-                    let new_range =
-                        if key == Key::Char('[') { range.shorter() } else { range.longer() };
+                    let new_range = if key == Key::Char('[') {
+                        range.shorter()
+                    } else {
+                        range.longer()
+                    };
                     if let Some(Page::Item(s)) = self.pages.last_mut() {
                         s.range = new_range;
                     }
@@ -783,7 +812,11 @@ impl App {
                     true
                 }
                 Key::Char('j') | Key::Down => {
-                    let len = self.store.monster(&name).map(|m| m.drops.len()).unwrap_or(0);
+                    let len = self
+                        .store
+                        .monster(&name)
+                        .map(|m| m.drops.len())
+                        .unwrap_or(0);
                     if let Some(Page::Monster(s)) = self.pages.last_mut() {
                         if len > 0 {
                             s.drop_sel = (s.drop_sel + 1).min(len - 1);
@@ -886,7 +919,7 @@ impl App {
         })
     }
 
-    fn after_selection_change(&mut self, _reqs: &mut [FetchRequest]) {
+    fn after_selection_change(&mut self) {
         if let Some(name) = self.selected_entry_name() {
             let key = match self.view {
                 View::Items => ImageKey::Item(name),
@@ -902,7 +935,9 @@ impl App {
     }
 
     fn open_selected_entry(&mut self, reqs: &mut Vec<FetchRequest>) {
-        let Some(name) = self.selected_entry_name() else { return };
+        let Some(name) = self.selected_entry_name() else {
+            return;
+        };
         match self.view {
             View::Items => self.open_item_detail(&name, reqs),
             View::Monsters => self.open_monster_detail(&name, reqs),
@@ -923,7 +958,12 @@ impl App {
             range: ChartRange::D30,
             link_sel: 0,
         };
-        if self.store.orders.age_secs().map_or(true, |a| a > ORDERS_SOFT_TTL_SECS) {
+        if self
+            .store
+            .orders
+            .age_secs()
+            .is_none_or(|a| a > ORDERS_SOFT_TTL_SECS)
+        {
             reqs.push(FetchRequest::OrderBook { force: false });
         }
         self.request_history(name, state.range, false, reqs);
@@ -939,10 +979,18 @@ impl App {
         if self.sprites.needs_fetch(&key) {
             reqs.push(FetchRequest::Image(key));
         }
-        if self.store.orders.age_secs().map_or(true, |a| a > ORDERS_SOFT_TTL_SECS) {
+        if self
+            .store
+            .orders
+            .age_secs()
+            .is_none_or(|a| a > ORDERS_SOFT_TTL_SECS)
+        {
             reqs.push(FetchRequest::OrderBook { force: false });
         }
-        self.push_page(Page::Monster(MonsterDetailState { name: name.to_string(), drop_sel: 0 }));
+        self.push_page(Page::Monster(MonsterDetailState {
+            name: name.to_string(),
+            drop_sel: 0,
+        }));
     }
 
     fn request_history(
@@ -959,7 +1007,12 @@ impl App {
             .get(item)
             .is_some_and(|h| h.covers(start, end));
         if force || !covered {
-            reqs.push(FetchRequest::History { item: item.to_string(), start, end, force });
+            reqs.push(FetchRequest::History {
+                item: item.to_string(),
+                start,
+                end,
+                force,
+            });
         }
     }
 
@@ -1110,7 +1163,8 @@ impl App {
         self.dirty = true;
         match result {
             FetchResult::Static { kind, result } => {
-                self.loading.remove(&FetchRequest::Static(kind).coalesce_key());
+                self.loading
+                    .remove(&FetchRequest::Static(kind).coalesce_key());
                 if let Err(err) = &result {
                     self.status.last_error = Some(format!("{kind:?}: {err}"));
                 }
@@ -1120,7 +1174,8 @@ impl App {
                 }
             }
             FetchResult::OrderBook(result) => {
-                self.loading.remove(&FetchRequest::OrderBook { force: false }.coalesce_key());
+                self.loading
+                    .remove(&FetchRequest::OrderBook { force: false }.coalesce_key());
                 match result {
                     Ok(snap) => {
                         if let Some(prev) = &self.dashboard.prev_book {
@@ -1144,7 +1199,12 @@ impl App {
                     }
                 }
             }
-            FetchResult::History { item, start, end, result } => {
+            FetchResult::History {
+                item,
+                start,
+                end,
+                result,
+            } => {
                 self.loading.remove(
                     &FetchRequest::History {
                         item: item.clone(),
@@ -1173,7 +1233,8 @@ impl App {
                 }
             }
             FetchResult::Image { key, result } => {
-                self.loading.remove(&FetchRequest::Image(key.clone()).coalesce_key());
+                self.loading
+                    .remove(&FetchRequest::Image(key.clone()).coalesce_key());
                 match result {
                     Ok(bytes) => self.sprites.insert_bytes(key, &bytes),
                     Err(_) => self.sprites.insert_failed(key),
@@ -1253,7 +1314,7 @@ mod tests {
     }
 
     #[test]
-    fn gg_jumps_top_and_G_jumps_bottom() {
+    fn gg_then_shift_g_jump_top_and_bottom() {
         let mut app = app_with_items();
         app.update(AppEvent::Key(Key::Char('G')));
         assert_eq!(app.items_browser.entry.sel, 2);
@@ -1268,8 +1329,12 @@ mod tests {
         let reqs = app.update(AppEvent::Key(Key::Enter));
         assert_eq!(app.pages.len(), 1);
         // Opening a detail wants order book + history + image.
-        assert!(reqs.iter().any(|r| matches!(r, FetchRequest::OrderBook { .. })));
-        assert!(reqs.iter().any(|r| matches!(r, FetchRequest::History { .. })));
+        assert!(reqs
+            .iter()
+            .any(|r| matches!(r, FetchRequest::OrderBook { .. })));
+        assert!(reqs
+            .iter()
+            .any(|r| matches!(r, FetchRequest::History { .. })));
         assert!(reqs.iter().any(|r| matches!(r, FetchRequest::Image(_))));
         app.update(AppEvent::Key(Key::Esc));
         assert!(app.pages.is_empty());

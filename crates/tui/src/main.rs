@@ -52,7 +52,11 @@ async fn main() -> Result<()> {
         app.icons = &ASCII_ICONS;
     }
 
-    let disk = if no_cache { cache::DiskCache::disabled() } else { cache::DiskCache::new() };
+    let disk = if no_cache {
+        cache::DiskCache::disabled()
+    } else {
+        cache::DiskCache::new()
+    };
     let client = Arc::new(fetcher::ApiClient::new(disk));
 
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<AppEvent>();
@@ -60,10 +64,18 @@ async fn main() -> Result<()> {
 
     // Terminal up. ratatui::init installs a restoring panic hook.
     let mut terminal = ratatui::init();
-    let mut images = images::NativeImages::new();
+
+    // Graphics-protocol detection writes a query and reads the reply from
+    // stdin — it must finish before the input event stream takes stdin over.
+    let picker = ratatui_image::picker::Picker::from_query_stdio().ok();
+    let mut images = images::NativeImages::new(picker);
 
     // Spawn the machinery only after the terminal owns stdin.
-    tokio::spawn(fetcher::run(Arc::clone(&client), request_rx, event_tx.clone()));
+    tokio::spawn(fetcher::run(
+        Arc::clone(&client),
+        request_rx,
+        event_tx.clone(),
+    ));
     tokio::spawn(runtime::input_task(event_tx.clone()));
     tokio::spawn(runtime::tick_task(event_tx.clone()));
 
@@ -71,7 +83,14 @@ async fn main() -> Result<()> {
         let _ = request_tx.send(request);
     }
 
-    let result = run_loop(&mut app, &mut terminal, &mut images, &mut event_rx, &request_tx).await;
+    let result = run_loop(
+        &mut app,
+        &mut terminal,
+        &mut images,
+        &mut event_rx,
+        &request_tx,
+    )
+    .await;
 
     ratatui::restore();
     result
@@ -85,7 +104,9 @@ async fn run_loop(
     request_tx: &mpsc::UnboundedSender<flat_console_core::event::FetchRequest>,
 ) -> Result<()> {
     loop {
-        let Some(event) = event_rx.recv().await else { break };
+        let Some(event) = event_rx.recv().await else {
+            break;
+        };
         for request in app.update(event) {
             let _ = request_tx.send(request);
         }

@@ -28,7 +28,11 @@ pub fn draw_browser(app: &mut App, f: &mut Frame, area: Rect, images: &mut dyn I
 }
 
 fn column_block(title: Line<'_>, focused: bool) -> Block<'_> {
-    let border_style = if focused { theme::accent() } else { theme::muted() };
+    let border_style = if focused {
+        theme::accent()
+    } else {
+        theme::muted()
+    };
     Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -73,7 +77,9 @@ fn draw_categories(app: &mut App, f: &mut Frame, area: Rect) {
     let inner = block.inner(area);
     f.render_widget(block, area);
 
-    let Some(browser) = app.current_browser_mut() else { return };
+    let Some(browser) = app.current_browser_mut() else {
+        return;
+    };
     browser.cat.clamp(rows.len());
     let sel = browser.cat.sel;
     let off = browser.cat.scroll_to_fit(rows.len(), inner.height as usize);
@@ -87,7 +93,11 @@ fn draw_categories(app: &mut App, f: &mut Frame, area: Rect) {
         .map(|(i, (icon, label, count))| {
             let count = count.to_string();
             let label_width = width.saturating_sub(icon.chars().count() + count.len() + 4);
-            let style = if i == sel { theme::selected_row().fg(theme::TEXT) } else { Style::new().fg(theme::TEXT) };
+            let style = if i == sel {
+                theme::selected_row().fg(theme::TEXT)
+            } else {
+                Style::new().fg(theme::TEXT)
+            };
             let marker = if i == sel { "▌" } else { " " };
             Line::from(vec![
                 Span::styled(marker, theme::accent()),
@@ -145,7 +155,11 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
     f.render_widget(block, area);
 
     if entries.is_empty() {
-        let message = if app.store.statics_ready() { "no matches" } else { "loading…" };
+        let message = if app.store.statics_ready() {
+            "no matches"
+        } else {
+            "loading…"
+        };
         f.render_widget(
             Paragraph::new(Line::from(Span::styled(message, theme::muted()))).centered(),
             inner,
@@ -153,10 +167,14 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
         return;
     }
 
-    let Some(browser) = app.current_browser_mut() else { return };
+    let Some(browser) = app.current_browser_mut() else {
+        return;
+    };
     browser.entry.clamp(entries.len());
     let sel = browser.entry.sel;
-    let off = browser.entry.scroll_to_fit(entries.len(), inner.height as usize);
+    let off = browser
+        .entry
+        .scroll_to_fit(entries.len(), inner.height as usize);
 
     let width = inner.width as usize;
     let lines: Vec<Line> = entries
@@ -167,7 +185,11 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
         .map(|(i, &idx)| {
             let selected = i == sel;
             let marker = if selected { "▌" } else { " " };
-            let base = if selected { theme::selected_row().fg(theme::TEXT) } else { Style::new().fg(theme::TEXT) };
+            let base = if selected {
+                theme::selected_row().fg(theme::TEXT)
+            } else {
+                Style::new().fg(theme::TEXT)
+            };
             match view {
                 View::Items => {
                     let item = &app.store.items[idx];
@@ -176,19 +198,33 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
                     let price_txt = theme::fmt_coins(price);
                     let market = if bid.is_some() || ask.is_some() {
                         Span::styled(
-                            if ask.is_some() { app.icons.sell } else { app.icons.buy },
-                            Style::new().fg(if ask.is_some() { theme::SELL } else { theme::BUY }),
+                            if ask.is_some() {
+                                app.icons.sell
+                            } else {
+                                app.icons.buy
+                            },
+                            Style::new().fg(if ask.is_some() {
+                                theme::SELL
+                            } else {
+                                theme::BUY
+                            }),
                         )
                     } else {
                         Span::styled(" ", theme::muted())
                     };
                     let name = pretty_name(&item.name);
                     let name_width = width.saturating_sub(price_txt.len() + 6);
-                    let name_style =
-                        if item.tradable { base } else { base.fg(theme::MUTED) };
+                    let name_style = if item.tradable {
+                        base
+                    } else {
+                        base.fg(theme::MUTED)
+                    };
                     Line::from(vec![
                         Span::styled(marker, theme::accent()),
-                        Span::styled(format!("{:<name_width$}", truncate(&name, name_width)), name_style),
+                        Span::styled(
+                            format!("{:<name_width$}", truncate(&name, name_width)),
+                            name_style,
+                        ),
                         Span::styled(format!(" {price_txt:>7}"), Style::new().fg(theme::GOLD)),
                         Span::raw(" "),
                         market,
@@ -201,7 +237,10 @@ fn draw_entries(app: &mut App, f: &mut Frame, area: Rect) {
                     let name_width = width.saturating_sub(hp.chars().count() + 3);
                     Line::from(vec![
                         Span::styled(marker, theme::accent()),
-                        Span::styled(format!("{:<name_width$}", truncate(&name, name_width)), base),
+                        Span::styled(
+                            format!("{:<name_width$}", truncate(&name, name_width)),
+                            base,
+                        ),
                         Span::styled(format!(" {hp}"), Style::new().fg(theme::SELL)),
                     ])
                 }
@@ -219,8 +258,7 @@ fn draw_preview(app: &mut App, f: &mut Frame, area: Rect, images: &mut dyn Image
 
     let Some(name) = app.selected_entry_name() else {
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled("nothing selected", theme::muted())))
-                .centered(),
+            Paragraph::new(Line::from(Span::styled("nothing selected", theme::muted()))).centered(),
             inner,
         );
         return;
@@ -249,19 +287,32 @@ fn draw_item_preview(
     name: &str,
     images: &mut dyn ImageRenderer,
 ) {
-    let Some(item) = app.store.item(name) else { return };
+    let Some(item) = app.store.item(name) else {
+        return;
+    };
     let icons = app.icons;
     let (image_area, body_area) = image_and_body(inner, 8);
 
     let key = ImageKey::Item(name.to_string());
-    images.render(&key, app.sprites.sprite(&key), image_area.inner(Margin::new(1, 0)), f.buffer_mut());
+    images.render(
+        &key,
+        app.sprites.sprite(&key),
+        image_area.inner(Margin::new(1, 0)),
+        f.buffer_mut(),
+    );
 
     let (bid, ask) = app.store.orders.best(name);
     let mut lines: Vec<Line> = Vec::new();
-    lines.push(Line::from(Span::styled(pretty_name(name), Style::new().fg(theme::TEXT).bold())));
+    lines.push(Line::from(Span::styled(
+        pretty_name(name),
+        Style::new().fg(theme::TEXT).bold(),
+    )));
     lines.push(Line::default());
     if !item.description.is_empty() {
-        lines.push(Line::from(Span::styled(format!("\u{201c}{}\u{201d}", item.description), theme::muted())));
+        lines.push(Line::from(Span::styled(
+            format!("\u{201c}{}\u{201d}", item.description),
+            theme::muted(),
+        )));
         lines.push(Line::default());
     }
     lines.push(Line::from(vec![
@@ -269,7 +320,14 @@ fn draw_item_preview(
         Span::styled(theme::fmt_coins(item.price), Style::new().fg(theme::GOLD)),
         Span::styled(format!(" {}", icons.coin), Style::new().fg(theme::GOLD)),
         Span::styled(format!("  ·  stack {}", item.max_stack), theme::muted()),
-        Span::styled(if item.tradable { "  ·  tradable" } else { "  ·  untradable" }, theme::muted()),
+        Span::styled(
+            if item.tradable {
+                "  ·  tradable"
+            } else {
+                "  ·  untradable"
+            },
+            theme::muted(),
+        ),
     ]));
     let bid_txt = bid
         .map(|o| format!("{} ×{}", theme::fmt_coins(o.item_price), o.available))
@@ -280,7 +338,10 @@ fn draw_item_preview(
     lines.push(Line::from(vec![
         Span::styled(format!("{} bid ", icons.buy), Style::new().fg(theme::BUY)),
         Span::styled(bid_txt, Style::new().fg(theme::TEXT)),
-        Span::styled(format!("   {} ask ", icons.sell), Style::new().fg(theme::SELL)),
+        Span::styled(
+            format!("   {} ask ", icons.sell),
+            Style::new().fg(theme::SELL),
+        ),
         Span::styled(ask_txt, Style::new().fg(theme::TEXT)),
     ]));
     lines.push(Line::default());
@@ -307,13 +368,19 @@ fn draw_item_preview(
         ));
     }
     if app.store.used_in.contains_key(name) {
-        badges.push(Span::styled(format!("{} material", icons.craftable), Style::new().fg(theme::WARN)));
+        badges.push(Span::styled(
+            format!("{} material", icons.craftable),
+            Style::new().fg(theme::WARN),
+        ));
     }
     if !badges.is_empty() {
         lines.push(Line::from(badges));
     }
     lines.push(Line::default());
-    lines.push(Line::from(Span::styled("Enter to open detail", theme::muted())));
+    lines.push(Line::from(Span::styled(
+        "Enter to open detail",
+        theme::muted(),
+    )));
 
     f.render_widget(
         Paragraph::new(lines).wrap(Wrap { trim: true }),
@@ -328,23 +395,42 @@ fn draw_monster_preview(
     name: &str,
     images: &mut dyn ImageRenderer,
 ) {
-    let Some(monster) = app.store.monster(name) else { return };
+    let Some(monster) = app.store.monster(name) else {
+        return;
+    };
     let icons = app.icons;
     let (image_area, body_area) = image_and_body(inner, 8);
 
     let key = ImageKey::Monster(name.to_string());
-    images.render(&key, app.sprites.sprite(&key), image_area.inner(Margin::new(1, 0)), f.buffer_mut());
+    images.render(
+        &key,
+        app.sprites.sprite(&key),
+        image_area.inner(Margin::new(1, 0)),
+        f.buffer_mut(),
+    );
 
     let mut lines: Vec<Line> = Vec::new();
-    lines.push(Line::from(Span::styled(pretty_name(name), Style::new().fg(theme::TEXT).bold())));
+    lines.push(Line::from(Span::styled(
+        pretty_name(name),
+        Style::new().fg(theme::TEXT).bold(),
+    )));
     lines.push(Line::default());
     lines.push(Line::from(vec![
-        Span::styled(format!("{} {} hp", icons.heart, monster.hp), Style::new().fg(theme::SELL)),
-        Span::styled(format!("   max hit {}", monster.max_hit), Style::new().fg(theme::TEXT)),
+        Span::styled(
+            format!("{} {} hp", icons.heart, monster.hp),
+            Style::new().fg(theme::SELL),
+        ),
+        Span::styled(
+            format!("   max hit {}", monster.max_hit),
+            Style::new().fg(theme::TEXT),
+        ),
         Span::styled(format!("   acc {}", monster.accuracy), theme::muted()),
     ]));
     lines.push(Line::from(vec![
-        Span::styled(format!("def {}  ·  mdef {}", monster.defence, monster.magic_defence), theme::muted()),
+        Span::styled(
+            format!("def {}  ·  mdef {}", monster.defence, monster.magic_defence),
+            theme::muted(),
+        ),
         Span::styled(
             format!(
                 "   {} {}",
@@ -355,14 +441,27 @@ fn draw_monster_preview(
         ),
     ]));
     lines.push(Line::default());
-    lines.push(Line::from(Span::styled("Drops", Style::new().fg(theme::TEXT).bold())));
+    lines.push(Line::from(Span::styled(
+        "Drops",
+        Style::new().fg(theme::TEXT).bold(),
+    )));
     for drop in monster.drops.iter().take(6) {
-        let unique = if drop.unique { format!(" {}", icons.unique) } else { String::new() };
+        let unique = if drop.unique {
+            format!(" {}", icons.unique)
+        } else {
+            String::new()
+        };
         lines.push(Line::from(vec![
             Span::styled(format!("  {} ", icons.drop), Style::new().fg(theme::MAGIC)),
             Span::styled(pretty_name(&drop.item), Style::new().fg(theme::TEXT)),
             Span::styled(
-                format!("  {}–{}  {}{}", drop.min, drop.max, drop.rate_label(), unique),
+                format!(
+                    "  {}–{}  {}{}",
+                    drop.min,
+                    drop.max,
+                    drop.rate_label(),
+                    unique
+                ),
                 theme::muted(),
             ),
         ]));
@@ -374,7 +473,10 @@ fn draw_monster_preview(
         )));
     }
     lines.push(Line::default());
-    lines.push(Line::from(Span::styled("Enter to open detail", theme::muted())));
+    lines.push(Line::from(Span::styled(
+        "Enter to open detail",
+        theme::muted(),
+    )));
 
     f.render_widget(
         Paragraph::new(lines).wrap(Wrap { trim: true }),

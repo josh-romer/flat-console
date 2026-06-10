@@ -4,6 +4,7 @@
 
 [build]
 target = "index.html"
+dist = "dist"
 
 [[hooks]]
 stage = "post_build"

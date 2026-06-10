@@ -103,15 +103,22 @@ pub fn draw_fuzzy(app: &App, state: &FuzzyState, f: &mut Frame, area: Rect) {
 
     let Some(index) = &app.search else {
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled("index still loading…", theme::muted())))
-                .centered(),
+            Paragraph::new(Line::from(Span::styled(
+                "index still loading…",
+                theme::muted(),
+            )))
+            .centered(),
             list_area,
         );
         return;
     };
 
     let height = list_area.height as usize;
-    let off = if state.sel >= height { state.sel + 1 - height } else { 0 };
+    let off = if state.sel >= height {
+        state.sel + 1 - height
+    } else {
+        0
+    };
     let width = list_area.width as usize;
     let lines: Vec<Line> = state
         .results
@@ -145,7 +152,11 @@ pub fn draw_fuzzy(app: &App, state: &FuzzyState, f: &mut Frame, area: Rect) {
 
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            format!(" {}/{}", state.results.len().min(state.sel + 1), state.results.len()),
+            format!(
+                " {}/{}",
+                state.results.len().min(state.sel + 1),
+                state.results.len()
+            ),
             theme::muted(),
         ))),
         counter_area,
@@ -191,14 +202,16 @@ pub fn draw_fuzzy(app: &App, state: &FuzzyState, f: &mut Frame, area: Rect) {
                         Span::styled(
                             format!(
                                 "bid {}",
-                                bid.map(|o| theme::fmt_coins(o.item_price)).unwrap_or("—".into())
+                                bid.map(|o| theme::fmt_coins(o.item_price))
+                                    .unwrap_or("—".into())
                             ),
                             Style::new().fg(theme::BUY),
                         ),
                         Span::styled(
                             format!(
                                 " · ask {}",
-                                ask.map(|o| theme::fmt_coins(o.item_price)).unwrap_or("—".into())
+                                ask.map(|o| theme::fmt_coins(o.item_price))
+                                    .unwrap_or("—".into())
                             ),
                             Style::new().fg(theme::SELL),
                         ),

@@ -43,8 +43,12 @@ impl DiskCache {
     }
 
     pub fn load(&self, key: &str, ttl: Ttl) -> CacheHit {
-        let Some(path) = self.path(key) else { return CacheHit::Miss };
-        let Ok(bytes) = fs::read(&path) else { return CacheHit::Miss };
+        let Some(path) = self.path(key) else {
+            return CacheHit::Miss;
+        };
+        let Ok(bytes) = fs::read(&path) else {
+            return CacheHit::Miss;
+        };
         let age = fs::metadata(&path)
             .and_then(|m| m.modified())
             .ok()
@@ -58,7 +62,9 @@ impl DiskCache {
     }
 
     pub fn save(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
-        let Some(path) = self.path(key) else { return Ok(()) };
+        let Some(path) = self.path(key) else {
+            return Ok(());
+        };
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -73,7 +79,8 @@ mod tests {
     use super::*;
 
     fn temp_cache(name: &str) -> DiskCache {
-        let root = std::env::temp_dir().join(format!("flat-console-test-{name}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("flat-console-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         DiskCache { root: Some(root) }
     }
@@ -81,7 +88,10 @@ mod tests {
     #[test]
     fn roundtrip_and_ttl() {
         let cache = temp_cache("roundtrip");
-        assert!(matches!(cache.load("a/b.json", Ttl::Secs(60)), CacheHit::Miss));
+        assert!(matches!(
+            cache.load("a/b.json", Ttl::Secs(60)),
+            CacheHit::Miss
+        ));
         cache.save("a/b.json", b"hello").unwrap();
         match cache.load("a/b.json", Ttl::Secs(60)) {
             CacheHit::Fresh(bytes, age) => {

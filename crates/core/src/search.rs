@@ -54,7 +54,10 @@ impl SearchIndex {
                 pretty: pretty_name(&monster.name),
             });
         }
-        SearchIndex { entries, matcher: Matcher::new(Config::DEFAULT) }
+        SearchIndex {
+            entries,
+            matcher: Matcher::new(Config::DEFAULT),
+        }
     }
 
     /// Entry indices with scores, best first. Empty query lists everything.
@@ -64,10 +67,29 @@ impl SearchIndex {
         }
         let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
         let hits = pattern.match_list(
-            self.entries.iter().enumerate().map(|(i, e)| Hay(i, &e.pretty)),
+            self.entries
+                .iter()
+                .enumerate()
+                .map(|(i, e)| Hay(i, &e.pretty)),
             &mut self.matcher,
         );
-        hits.into_iter().map(|(hay, score)| (hay.0, score)).collect()
+        let mut hits: Vec<(usize, u32)> = hits
+            .into_iter()
+            .map(|(hay, score)| (hay.0, score))
+            .collect();
+        // nucleo scores don't penalize haystack length, so an exact "Stardust"
+        // ties "Large Stardust Potion". Break ties toward shorter names.
+        hits.sort_by(|&(a, sa), &(b, sb)| {
+            sb.cmp(&sa)
+                .then_with(|| {
+                    self.entries[a]
+                        .pretty
+                        .len()
+                        .cmp(&self.entries[b].pretty.len())
+                })
+                .then_with(|| self.entries[a].pretty.cmp(&self.entries[b].pretty))
+        });
+        hits
     }
 }
 
@@ -90,10 +112,42 @@ mod tests {
                 tradable: true,
             })
             .collect();
-        store.apply_static(StaticKind::Items, Ok(Snapshot::fresh(StaticPayload::Items(items))));
+        store.apply_static(
+            StaticKind::Items,
+            Ok(Snapshot::fresh(StaticPayload::Items(items))),
+        );
         let mut index = SearchIndex::build(&store);
         let hits = index.query("irn swd");
         assert!(!hits.is_empty());
         assert_eq!(index.entries[hits[0].0].name, "iron_sword");
+    }
+}
+
+#[cfg(test)]
+mod ranking {
+    use super::*;
+    use crate::event::{Snapshot, StaticKind, StaticPayload};
+    use crate::models::Item;
+
+    #[test]
+    fn exact_match_outranks_longer_names_with_equal_score() {
+        let mut store = DataStore::new();
+        let items = ["large_stardust_potion", "stardust", "stardust_potion"]
+            .iter()
+            .map(|n| Item {
+                name: n.to_string(),
+                description: String::new(),
+                max_stack: 1,
+                price: 1,
+                tradable: true,
+            })
+            .collect();
+        store.apply_static(
+            StaticKind::Items,
+            Ok(Snapshot::fresh(StaticPayload::Items(items))),
+        );
+        let mut index = SearchIndex::build(&store);
+        let hits = index.query("stardust");
+        assert_eq!(index.entries[hits[0].0].name, "stardust");
     }
 }

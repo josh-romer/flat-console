@@ -165,7 +165,10 @@ fn draw_status(app: &App, f: &mut Frame, area: Rect) {
     };
     let right = Line::from(vec![
         Span::styled(counts, theme::muted()),
-        Span::styled("  ? help  space leader ", Style::new().fg(theme::MUTED).italic()),
+        Span::styled(
+            "  ? help  space leader ",
+            Style::new().fg(theme::MUTED).italic(),
+        ),
     ]);
 
     let right_width = right.width() as u16;
