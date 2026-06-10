@@ -14,21 +14,72 @@
       data-wasm-opt="z"
       data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int"
     />
+    <link data-trunk rel="copy-dir" href="assets" />
     <style>
+      /* Subset of the Nerd Fonts patched JetBrains Mono (OFL-1.1), see
+         assets/fonts/README.txt. font-display: block keeps the fallback
+         font from flashing while it loads (the app also awaits the fonts
+         before measuring the character grid). */
+      @font-face {
+        font-family: "JetBrainsMono NFM";
+        src: url("assets/fonts/JetBrainsMonoNFM-Regular.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "JetBrainsMono NFM";
+        src: url("assets/fonts/JetBrainsMonoNFM-Bold.woff2") format("woff2");
+        font-weight: 700;
+        font-style: normal;
+        font-display: block;
+      }
       html,
       body {
-        margin: 0;
-        padding: 0;
         height: 100%;
+      }
+      body {
+        margin: 0;
         background-color: #1a1b26;
         overflow: hidden;
       }
-      body {
-        font-family: "JetBrainsMono Nerd Font", "Symbols Nerd Font Mono",
-          "JetBrains Mono", "Fira Code", "Cascadia Mono", ui-monospace, monospace;
+      /* Ratzilla renders each terminal row as a <pre>; the browser default
+         margin would insert a gap after every line and push the grid past
+         the bottom of the viewport. */
+      pre {
+        font-family: "JetBrainsMono NFM", ui-monospace, "Cascadia Mono", monospace;
         font-size: 16px;
+        line-height: normal;
+        margin: 0;
+        padding: 0;
       }
     </style>
+    <script>
+      // Keep the keyboard in the app: stop the browser's default actions
+      // for keys the TUI binds (Tab focus-walking, space/arrow/page
+      // scrolling, Firefox quick-find on / and ', ctrl-d bookmark,
+      // ctrl-u view-source). The events still reach the app's listener.
+      window.addEventListener("keydown", (e) => {
+        const swallow = [
+          "Tab",
+          " ",
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "PageUp",
+          "PageDown",
+          "Home",
+          "End",
+          "/",
+          "'",
+          "Backspace",
+        ];
+        if (swallow.includes(e.key) || (e.ctrlKey && (e.key === "d" || e.key === "u"))) {
+          e.preventDefault();
+        }
+      });
+    </script>
   </head>
   <body></body>
 </html>

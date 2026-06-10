@@ -16,6 +16,7 @@ ratzilla = "0.3"
 wasm-bindgen-futures = "0.4"
 gloo-timers = "0.3"
 gloo-net = { version = "0.6", default-features = false, features = ["http"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "FontFaceSet", "console"] }
 console_error_panic_hook = "0.1"
 web-time.workspace = true
 serde_json.workspace = true

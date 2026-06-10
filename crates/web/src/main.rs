@@ -137,9 +137,30 @@ mod web {
         }
     }
 
-    pub fn run() -> io::Result<()> {
+    pub fn run() {
         console_error_panic_hook::set_once();
+        // The DOM backend measures the character cell from the rendered
+        // font; start only once the webfont is actually loaded, or the
+        // whole grid is sized for the fallback font.
+        spawn_local(async {
+            wait_for_fonts().await;
+            if let Err(err) = start() {
+                web_sys::console::error_1(&format!("flat-console init failed: {err}").into());
+            }
+        });
+    }
 
+    async fn wait_for_fonts() {
+        let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+            return;
+        };
+        let fonts = document.fonts();
+        for spec in ["16px 'JetBrainsMono NFM'", "bold 16px 'JetBrainsMono NFM'"] {
+            let _ = wasm_bindgen_futures::JsFuture::from(fonts.load(spec)).await;
+        }
+    }
+
+    fn start() -> io::Result<()> {
         let backend = DomBackend::new()?;
         let mut terminal = Terminal::new(backend)?;
 
@@ -183,7 +204,7 @@ mod web {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn main() -> std::io::Result<()> {
+fn main() {
     web::run()
 }
 
