@@ -18,7 +18,14 @@ WebAssembly via [Ratzilla](https://github.com/ratatui/ratzilla)).
 
 ## Running
 
-Everything is driven through the nix flake (no global Rust toolchain needed):
+Try it straight from GitHub — no clone, no Rust toolchain, just nix with
+flakes enabled:
+
+```sh
+nix run github:josh-romer/flat-console
+```
+
+From a checkout, everything is driven through the flake:
 
 ```sh
 nix run                      # build + run the TUI
